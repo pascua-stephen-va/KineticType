@@ -1,0 +1,49 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Private per-user profile, XP, typing history, and per-key heatmap stats
+    match /users/{uid} {
+      allow read, write: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.profile is map
+        && request.resource.data.profile.name is string
+        && request.resource.data.profile.name.size() >= 2
+        && request.resource.data.profile.name.size() <= 60;
+      allow delete: if isOwner(uid);
+    }
+
+    // Public per-difficulty Global Leaderboard (only opt-in registered users can post their own records)
+    // Document ID format: "{uid}_{difficulty}" where difficulty in ['easy', 'medium', 'hard', 'code']
+    match /leaderboard/{entryId} {
+      allow read: if true;
+
+      allow create, update: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && entryId == (request.auth.uid + '_' + request.resource.data.difficulty)
+        && request.resource.data.difficulty in ['easy', 'medium', 'hard', 'code']
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.wpm is int
+        && request.resource.data.wpm >= 0
+        && request.resource.data.wpm <= 350
+        && request.resource.data.accuracy is int
+        && request.resource.data.accuracy >= 0
+        && request.resource.data.accuracy <= 100
+        && request.resource.data.level is int
+        && request.resource.data.level >= 1
+        && request.resource.data.level <= 999;
+
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+  }
+}

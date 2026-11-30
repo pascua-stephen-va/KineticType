@@ -1,0 +1,229 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --kt-background: #f4f7fb;
+  --kt-surface: #f4f7fb;
+  --kt-surface-dim: #e9eef6;
+  --kt-surface-container-lowest: #ffffff;
+  --kt-surface-container-low: #ffffff;
+  --kt-surface-container: #eef3f9;
+  --kt-surface-container-high: #e2e8f0;
+  --kt-surface-container-highest: #cbd5e1;
+  --kt-surface-glass: rgba(255, 255, 255, 0.86);
+  --kt-on-surface: #0f172a;
+  --kt-on-surface-variant: #475569;
+  --kt-char-untyped: #94a3b8;
+  --kt-primary: #0284c7;
+  --kt-primary-container: #0ea5e9;
+  --kt-on-primary: #ffffff;
+  --kt-on-primary-container: #ffffff;
+  --kt-secondary: #059669;
+  --kt-secondary-fixed: #10b981;
+  --kt-secondary-container: #059669;
+  --kt-on-secondary: #ffffff;
+  --kt-error-crimson: #e11d48;
+  --kt-error: #dc2626;
+  --kt-outline-variant: #cbd5e1;
+  --kt-caret-glow: #0284c7;
+}
+
+.dark {
+  --kt-background: #0b1326;
+  --kt-surface: #0b1326;
+  --kt-surface-dim: #0b1326;
+  --kt-surface-container-lowest: #060e20;
+  --kt-surface-container-low: #131b2e;
+  --kt-surface-container: #171f33;
+  --kt-surface-container-high: #222a3d;
+  --kt-surface-container-highest: #2d3449;
+  --kt-surface-glass: rgba(15, 23, 42, 0.72);
+  --kt-on-surface: #dae2fd;
+  --kt-on-surface-variant: #bcc9cd;
+  --kt-char-untyped: #475569;
+  --kt-primary: #4cd7f6;
+  --kt-primary-container: #06b6d4;
+  --kt-on-primary: #003640;
+  --kt-on-primary-container: #00424f;
+  --kt-secondary: #4edea3;
+  --kt-secondary-fixed: #6ffbbe;
+  --kt-secondary-container: #00a572;
+  --kt-on-secondary: #003824;
+  --kt-error-crimson: #f43f5e;
+  --kt-error: #ffb4ab;
+  --kt-outline-variant: #3d494c;
+  --kt-caret-glow: #22d3ee;
+}
+
+@theme {
+  --color-background: var(--kt-background);
+  --color-surface: var(--kt-surface);
+  --color-surface-dim: var(--kt-surface-dim);
+  --color-surface-container-lowest: var(--kt-surface-container-lowest);
+  --color-surface-container-low: var(--kt-surface-container-low);
+  --color-surface-container: var(--kt-surface-container);
+  --color-surface-container-high: var(--kt-surface-container-high);
+  --color-surface-container-highest: var(--kt-surface-container-highest);
+  --color-surface-glass: var(--kt-surface-glass);
+  --color-on-surface: var(--kt-on-surface);
+  --color-on-surface-variant: var(--kt-on-surface-variant);
+  --color-char-untyped: var(--kt-char-untyped);
+  --color-primary: var(--kt-primary);
+  --color-primary-container: var(--kt-primary-container);
+  --color-on-primary: var(--kt-on-primary);
+  --color-on-primary-container: var(--kt-on-primary-container);
+  --color-secondary: var(--kt-secondary);
+  --color-secondary-fixed: var(--kt-secondary-fixed);
+  --color-secondary-container: var(--kt-secondary-container);
+  --color-on-secondary: var(--kt-on-secondary);
+  --color-error-crimson: var(--kt-error-crimson);
+  --color-error: var(--kt-error);
+  --color-outline-variant: var(--kt-outline-variant);
+  --color-caret-glow: var(--kt-caret-glow);
+
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    overscroll-behavior: none;
+    background-color: var(--kt-background);
+    color: var(--kt-on-surface);
+  }
+}
+
+/* Custom thin subtle scrollbars for key matrix horizontal scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Keycap Hardware Tactile Styles (transform spring handled by Framer Motion) */
+.keycap {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 4px rgba(0, 0, 0, 0.25);
+  transition:
+    background-color 75ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 75ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    color 75ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 75ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  user-select: none;
+  cursor: pointer;
+}
+
+.dark .keycap {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.keycap.pressed {
+  box-shadow:
+    0 0 16px rgba(76, 215, 246, 0.65),
+    inset 0 0 10px rgba(6, 182, 212, 0.5);
+  background-color: #06b6d4 !important;
+  color: #003640 !important;
+  border-color: #4cd7f6 !important;
+}
+
+.keycap.tested {
+  border-color: rgba(5, 150, 105, 0.55) !important;
+  background: rgba(16, 185, 129, 0.14) !important;
+  color: #047857 !important;
+  box-shadow:
+    inset 0 0 8px rgba(16, 185, 129, 0.15),
+    0 1px 3px rgba(0, 0, 0, 0.12) !important;
+}
+
+.dark .keycap.tested {
+  border-color: rgba(78, 222, 163, 0.6) !important;
+  background: rgba(0, 165, 114, 0.18) !important;
+  color: #6ffbbe !important;
+  box-shadow:
+    inset 0 0 8px rgba(78, 222, 163, 0.2),
+    0 1px 3px rgba(0, 0, 0, 0.4) !important;
+}
+
+.keycap.tested.pressed {
+  background-color: #4edea3 !important;
+  color: #003824 !important;
+  box-shadow: 0 0 18px rgba(78, 222, 163, 0.8) !important;
+}
+
+.keycap.key-error {
+  background-color: #f43f5e !important;
+  color: #ffffff !important;
+  border-color: #fb7185 !important;
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.7) !important;
+}
+
+/* Per-Key Heatmap Tiers (Light & Dark Mode Paired) */
+.keycap.key-heat-optimal {
+  background-color: rgba(16, 185, 129, 0.18) !important;
+  border-color: rgba(5, 150, 105, 0.65) !important;
+  color: #065f46 !important;
+  box-shadow: inset 0 0 6px rgba(16, 185, 129, 0.14) !important;
+}
+.dark .keycap.key-heat-optimal {
+  background-color: rgba(16, 185, 129, 0.22) !important;
+  border-color: rgba(52, 211, 153, 0.65) !important;
+  color: #6ee7b7 !important;
+  box-shadow: inset 0 0 8px rgba(16, 185, 129, 0.2) !important;
+}
+
+.keycap.key-heat-moderate {
+  background-color: rgba(245, 158, 11, 0.22) !important;
+  border-color: rgba(217, 119, 6, 0.7) !important;
+  color: #92400e !important;
+  box-shadow: inset 0 0 6px rgba(245, 158, 11, 0.16) !important;
+}
+.dark .keycap.key-heat-moderate {
+  background-color: rgba(245, 158, 11, 0.26) !important;
+  border-color: rgba(251, 191, 36, 0.7) !important;
+  color: #fde68a !important;
+  box-shadow: inset 0 0 8px rgba(245, 158, 11, 0.22) !important;
+}
+
+.keycap.key-heat-hotspot {
+  background-color: rgba(225, 29, 72, 0.22) !important;
+  border-color: rgba(225, 29, 72, 0.75) !important;
+  color: #9f1239 !important;
+  box-shadow: inset 0 0 6px rgba(225, 29, 72, 0.18) !important;
+}
+.dark .keycap.key-heat-hotspot {
+  background-color: rgba(244, 63, 94, 0.3) !important;
+  border-color: rgba(251, 113, 133, 0.8) !important;
+  color: #fecdd3 !important;
+  box-shadow: inset 0 0 10px rgba(244, 63, 94, 0.28) !important;
+}
+
+.keycap.key-chatter {
+  border-color: #f59e0b !important;
+  box-shadow:
+    0 0 0 1.5px rgba(245, 158, 11, 0.8),
+    inset 0 0 8px rgba(245, 158, 11, 0.25) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keycap {
+    transition: none;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}
