@@ -66,7 +66,7 @@ export const DEFAULT_HISTORY_RECORDS: HistoryRecord[] = [
   },
   {
     id: 'KT-84920-MED',
-    name: 'Alex Rivera',
+    name: 'Guest',
     wpm: 78,
     cpm: 412,
     accuracy: 98,
@@ -86,7 +86,7 @@ export const DEFAULT_HISTORY_RECORDS: HistoryRecord[] = [
 
 export function createHistoryRecordFromResult(
   result: TestSessionResult,
-  name = 'Alex Rivera'
+  name = 'Guest'
 ): HistoryRecord {
   return {
     id: result.id,

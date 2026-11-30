@@ -12,12 +12,12 @@ export const AVATAR_COLOR_OPTIONS = [
 
 export const DEFAULT_GUEST_PROFILE: UserProfile = {
   isLoggedIn: false,
-  name: 'Alex Rivera',
-  email: 'alex.rivera@kinetictype.dev',
-  level: 14,
-  xp: 420,
+  name: 'Guest',
+  email: '',
+  level: 1,
+  xp: 0,
   avatarColor: 'cyan',
-  useDefaultPhoto: true,
+  useDefaultPhoto: false,
   createdAt: '2026-11-01T00:00:00.000Z'
 };
 
@@ -93,9 +93,14 @@ export function loadStoredProfile(): UserProfile {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<UserProfile>;
       if (parsed && typeof parsed.name === 'string' && parsed.name.trim().length > 0) {
+        // Migrate legacy Alex Rivera placeholder guest sessions cleanly
+        if (!parsed.isLoggedIn && parsed.name === 'Alex Rivera') {
+          return DEFAULT_GUEST_PROFILE;
+        }
         return {
           ...DEFAULT_GUEST_PROFILE,
           ...parsed,
+          useDefaultPhoto: false,
           level: Math.max(1, Number(parsed.level) || 1),
           xp: Math.max(0, Number(parsed.xp) || 0)
         };

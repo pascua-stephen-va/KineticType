@@ -103,7 +103,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ isOpen, onClose 
     { keys: ['Tab', 'Enter'], desc: 'Restart current typing benchmark and reset timer' },
     { keys: ['Shift', 'Enter'], desc: 'Instant quick-restart without leaving keyboard' },
     { keys: ['Backspace'], desc: 'Correct current or previous character in typing arena' },
-    { keys: ['Any Key'], desc: 'Register switch actuation in 109-Key Hardware Matrix' },
+    { keys: ['Any Key'], desc: 'Register switch actuation in Keyboard Tester' },
     { keys: ['Click Keycap'], desc: 'Audition switch sound and mark virtual key tested' }
   ];
 

@@ -1,6 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
 import React, { useEffect, useRef, useState } from 'react';
-import avatarAlex from '../assets/images/avatar_alex_rivera_1796071638928.jpg';
 import {
   formatFirebaseAuthError,
   isFirebaseConfigured,
@@ -77,7 +76,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(profile.isLoggedIn ? 'edit' : 'cloud');
-      setName(profile.name);
+      setName(profile.isLoggedIn ? profile.name : '');
       setEmail(profile.email);
       setAvatarColor(profile.avatarColor || 'cyan');
       setCompeteOnLeaderboard(Boolean(profile.competeOnLeaderboard));
@@ -290,34 +289,34 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {/* Active Profile Summary */}
             <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-container border border-outline-variant/25">
               <div className="flex items-center gap-3 min-w-0">
-                {profile.photoURL ? (
+                {profile.isLoggedIn && profile.photoURL ? (
                   <img
                     src={profile.photoURL}
                     alt={profile.name}
                     referrerPolicy="no-referrer"
                     className="w-11 h-11 rounded-full object-cover shrink-0 border border-outline-variant/40"
                   />
-                ) : profile.useDefaultPhoto ? (
-                  <img
-                    src={avatarAlex}
-                    alt={profile.name}
-                    referrerPolicy="no-referrer"
-                    className="w-11 h-11 rounded-full object-cover shrink-0 border border-outline-variant/40"
-                  />
-                ) : (
+                ) : profile.isLoggedIn ? (
                   <div
                     className={`w-11 h-11 rounded-full flex items-center justify-center font-mono font-bold text-sm border shrink-0 ${selectedColor.bg} ${selectedColor.text} ${selectedColor.ring}`}
                   >
                     {getInitials(name || profile.name)}
                   </div>
+                ) : (
+                  <div className="w-11 h-11 rounded-full flex items-center justify-center bg-surface-container-high border border-outline-variant/40 text-primary shrink-0">
+                    <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                      person_outline
+                    </span>
+                  </div>
                 )}
                 <div className="min-w-0">
                   <div className="font-sans font-bold text-sm text-on-surface truncate">
-                    {profile.name}
+                    {profile.isLoggedIn ? profile.name : 'Guest Session (Sign In Optional)'}
                   </div>
                   <div className="font-mono text-xs text-secondary tabular-nums">
-                    Lvl {profile.level} {getRankTitleForLevel(profile.level)} · {profile.xp}/
-                    {nextLevelXp} XP
+                    {profile.isLoggedIn
+                      ? `Lvl ${profile.level} ${getRankTitleForLevel(profile.level)} · ${profile.xp}/${nextLevelXp} XP`
+                      : `Lvl ${profile.level} ${getRankTitleForLevel(profile.level)} · Saved locally in this browser`}
                   </div>
                 </div>
               </div>

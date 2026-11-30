@@ -211,7 +211,7 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, delay: 0.12, ease: EASE_SMOOTH }}
-      aria-label="109-key hardware keyboard diagnostic matrix"
+      aria-label="Keyboard tester"
       className="bg-surface-container-low/90 backdrop-blur-2xl p-4 sm:p-6 rounded-xl shadow-xl flex flex-col gap-3 select-none border border-outline-variant/30"
     >
       {/* Header Bar with Live Diagnostics, Overlay Mode, OS Toggle & Actions */}
@@ -221,7 +221,7 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
             <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
               keyboard_command_key
             </span>
-            <h2 className="font-bold text-xs sm:text-sm">Hardware 109-Key Diagnostic Matrix</h2>
+            <h2 className="font-bold text-xs sm:text-sm">Keyboard Tester</h2>
           </div>
 
           {/* Overlay Switcher: Hardware Test | Accuracy Heatmap | Latency Heatmap */}

@@ -1,6 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
 import React, { useState } from 'react';
-import avatarAlex from '../assets/images/avatar_alex_rivera_1796071638928.jpg';
 import { AppMode, Difficulty, SwitchProfile, UserProfile } from '../types';
 import { SWITCH_PROFILE_LABELS } from '../utils/audio';
 import { EASE_SMOOTH, SPRING_PILL } from '../utils/motion';
@@ -55,7 +54,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const modeOptions: { id: AppMode; label: string; shortLabel: string; icon: string }[] = [
     { id: 'benchmark', label: 'Benchmark Test', shortLabel: 'Benchmark', icon: 'timer' },
-    { id: 'tester', label: '109-Key Hardware Tester', shortLabel: '109-Key Tester', icon: 'keyboard' },
+    { id: 'tester', label: 'Keyboard Tester', shortLabel: 'Keyboard Tester', icon: 'keyboard' },
     { id: 'blind', label: 'Blind Typing', shortLabel: 'Blind', icon: 'visibility_off' }
   ];
 
@@ -182,58 +181,63 @@ export const Header: React.FC<HeaderProps> = ({
               </AnimatePresence>
             </motion.button>
 
-            {/* Interactive User Profile / Login Button */}
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.96 }}
-              onClick={onOpenProfileModal}
-              title={
-                profile.isLoggedIn
-                  ? 'Edit profile details or reset to Level 1'
-                  : 'Sign in, edit details, and start from Level 1'
-              }
-              aria-label={`Account: ${profile.name}, Level ${profile.level} ${rankTitle}. Click to sign in or edit profile.`}
-              className="flex items-center gap-2 pl-1 bg-surface-container-low hover:bg-surface-container-high py-1 pr-2.5 sm:pr-3 rounded-full border border-outline-variant/35 hover:border-primary/50 transition-colors cursor-pointer"
-            >
-              {profile.photoURL && !avatarError ? (
-                <img
-                  src={profile.photoURL}
-                  alt={profile.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarError(true)}
-                  className="w-7 h-7 rounded-full object-cover shrink-0"
-                />
-              ) : profile.useDefaultPhoto && !avatarError ? (
-                <img
-                  src={avatarAlex}
-                  alt={profile.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarError(true)}
-                  className="w-7 h-7 rounded-full object-cover shrink-0"
-                />
-              ) : (
-                <div
-                  className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-mono font-bold border shrink-0 ${colorStyle.bg} ${colorStyle.text} ${colorStyle.ring}`}
-                >
-                  {getInitials(profile.name)}
-                </div>
-              )}
-              <div className="hidden sm:flex flex-col text-left">
-                <span className="text-[11px] font-semibold text-on-surface leading-tight whitespace-nowrap max-w-[115px] truncate">
-                  {profile.name}
-                </span>
-                <span className="font-mono text-[9px] leading-tight text-secondary whitespace-nowrap">
-                  Lvl {profile.level} {rankTitle}
-                </span>
-              </div>
-              <span
-                className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0"
-                aria-hidden="true"
+            {/* Interactive Optional Sign In / User Profile Button */}
+            {profile.isLoggedIn ? (
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.96 }}
+                onClick={onOpenProfileModal}
+                title="Manage account, cloud sync, or backup"
+                aria-label={`Account: ${profile.name}, Level ${profile.level} ${rankTitle}. Click to manage account.`}
+                className="flex items-center gap-2 pl-1 bg-surface-container-low hover:bg-surface-container-high py-1 pr-2.5 sm:pr-3 rounded-full border border-outline-variant/35 hover:border-primary/50 transition-colors cursor-pointer"
               >
-                {profile.isLoggedIn ? 'manage_accounts' : 'login'}
-              </span>
-            </motion.button>
+                {profile.photoURL && !avatarError ? (
+                  <img
+                    src={profile.photoURL}
+                    alt={profile.name}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarError(true)}
+                    className="w-7 h-7 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <div
+                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-mono font-bold border shrink-0 ${colorStyle.bg} ${colorStyle.text} ${colorStyle.ring}`}
+                  >
+                    {getInitials(profile.name)}
+                  </div>
+                )}
+                <div className="hidden sm:flex flex-col text-left">
+                  <span className="text-[11px] font-semibold text-on-surface leading-tight whitespace-nowrap max-w-[115px] truncate">
+                    {profile.name}
+                  </span>
+                  <span className="font-mono text-[9px] leading-tight text-secondary whitespace-nowrap">
+                    Lvl {profile.level} {rankTitle}
+                  </span>
+                </div>
+                <span
+                  className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0"
+                  aria-hidden="true"
+                >
+                  manage_accounts
+                </span>
+              </motion.button>
+            ) : (
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.96 }}
+                onClick={onOpenProfileModal}
+                title="Optional sign in for cloud sync, global leaderboard, or JSON backup"
+                aria-label="Sign In (optional)"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-low hover:bg-surface-container-high text-on-surface hover:text-primary border border-outline-variant/35 hover:border-primary/50 transition-colors text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">
+                  login
+                </span>
+                <span>Sign In</span>
+              </motion.button>
+            )}
           </div>
         </div>
 

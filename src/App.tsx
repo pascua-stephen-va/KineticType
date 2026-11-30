@@ -500,7 +500,7 @@ export default function App() {
       if (mode === 'blind') {
         setStatusMessage('Blind Typing Mode Active · Visual feedback masked');
       } else if (mode === 'tester') {
-        setStatusMessage('Hardware Tester Mode Active · Strike every physical keycap to verify registers');
+        setStatusMessage('Keyboard Tester Mode Active · Strike every physical keycap to verify registers');
       } else if (nextDifficulty === 'code') {
         setStatusMessage(`Code Mode (${CODE_LANGUAGE_META[nextCodeLang].label}) · Type to start benchmark`);
       } else if (nextDifficulty === 'custom') {
@@ -519,7 +519,7 @@ export default function App() {
     if (nextMode === 'blind') {
       setStatusMessage('Blind Typing Mode Active · Visual feedback masked');
     } else if (nextMode === 'tester') {
-      setStatusMessage('Hardware Tester Mode Active · Strike every physical keycap to verify registers');
+      setStatusMessage('Keyboard Tester Mode Active · Strike every physical keycap to verify registers');
     } else {
       setStatusMessage('Benchmark Test Active · Speed & accuracy tracking');
     }
