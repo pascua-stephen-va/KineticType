@@ -23,6 +23,7 @@ interface HeaderProps {
   onResetTester: () => void;
   profile: UserProfile;
   onOpenProfileModal: () => void;
+  onSignOut: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -42,7 +43,8 @@ export const Header: React.FC<HeaderProps> = ({
   lastEventLatencyMs,
   onResetTester,
   profile,
-  onOpenProfileModal
+  onOpenProfileModal,
+  onSignOut
 }) => {
   const [logoError, setLogoError] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
@@ -181,47 +183,64 @@ export const Header: React.FC<HeaderProps> = ({
               </AnimatePresence>
             </motion.button>
 
-            {/* Interactive Optional Sign In / User Profile Button */}
+            {/* Interactive Optional Sign In / User Profile + Log Out Controls */}
             {profile.isLoggedIn ? (
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.96 }}
-                onClick={onOpenProfileModal}
-                title="Manage account, cloud sync, or backup"
-                aria-label={`Account: ${profile.name}, Level ${profile.level} ${rankTitle}. Click to manage account.`}
-                className="flex items-center gap-2 pl-1 bg-surface-container-low hover:bg-surface-container-high py-1 pr-2.5 sm:pr-3 rounded-full border border-outline-variant/35 hover:border-primary/50 transition-colors cursor-pointer"
-              >
-                {profile.photoURL && !avatarError ? (
-                  <img
-                    src={profile.photoURL}
-                    alt={profile.name}
-                    referrerPolicy="no-referrer"
-                    onError={() => setAvatarError(true)}
-                    className="w-7 h-7 rounded-full object-cover shrink-0"
-                  />
-                ) : (
-                  <div
-                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-mono font-bold border shrink-0 ${colorStyle.bg} ${colorStyle.text} ${colorStyle.ring}`}
-                  >
-                    {getInitials(profile.name)}
-                  </div>
-                )}
-                <div className="hidden sm:flex flex-col text-left">
-                  <span className="text-[11px] font-semibold text-on-surface leading-tight whitespace-nowrap max-w-[115px] truncate">
-                    {profile.name}
-                  </span>
-                  <span className="font-mono text-[9px] leading-tight text-secondary whitespace-nowrap">
-                    Lvl {profile.level} {rankTitle}
-                  </span>
-                </div>
-                <span
-                  className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0"
-                  aria-hidden="true"
+              <div className="flex items-center gap-1.5">
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={onOpenProfileModal}
+                  title="Manage account, cloud sync, or backup"
+                  aria-label={`Account: ${profile.name}, Level ${profile.level} ${rankTitle}. Click to manage account.`}
+                  className="flex items-center gap-2 pl-1 bg-surface-container-low hover:bg-surface-container-high py-1 pr-2.5 sm:pr-3 rounded-full border border-outline-variant/35 hover:border-primary/50 transition-colors cursor-pointer"
                 >
-                  manage_accounts
-                </span>
-              </motion.button>
+                  {profile.photoURL && !avatarError ? (
+                    <img
+                      src={profile.photoURL}
+                      alt={profile.name}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarError(true)}
+                      className="w-7 h-7 rounded-full object-cover shrink-0"
+                    />
+                  ) : (
+                    <div
+                      className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-mono font-bold border shrink-0 ${colorStyle.bg} ${colorStyle.text} ${colorStyle.ring}`}
+                    >
+                      {getInitials(profile.name)}
+                    </div>
+                  )}
+                  <div className="hidden sm:flex flex-col text-left">
+                    <span className="text-[11px] font-semibold text-on-surface leading-tight whitespace-nowrap max-w-[115px] truncate">
+                      {profile.name}
+                    </span>
+                    <span className="font-mono text-[9px] leading-tight text-secondary whitespace-nowrap">
+                      Lvl {profile.level} {rankTitle}
+                    </span>
+                  </div>
+                  <span
+                    className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0"
+                    aria-hidden="true"
+                  >
+                    manage_accounts
+                  </span>
+                </motion.button>
+
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.04 }}
+                  whileTap={{ scale: 0.94 }}
+                  onClick={onSignOut}
+                  title="Log Out"
+                  aria-label="Log Out"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-surface-container-low hover:bg-error-crimson/15 text-on-surface-variant hover:text-error-crimson border border-outline-variant/35 hover:border-error-crimson/45 transition-colors text-xs font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    logout
+                  </span>
+                  <span className="hidden xl:inline">Log Out</span>
+                </motion.button>
+              </div>
             ) : (
               <motion.button
                 type="button"
@@ -320,7 +339,8 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <option value="easy">Easy (Top 200)</option>
                 <option value="medium">Medium (Standard)</option>
-                <option value="hard">Hard (Symbols &amp; Num)</option>
+                <option value="hard">Hard (Advanced Prose)</option>
+                <option value="extreme">Extreme (Symbols &amp; Numbers)</option>
                 <option value="code">Code Mode (TS/PY/JSON/SH)</option>
                 <option value="custom">Custom Passage</option>
               </select>

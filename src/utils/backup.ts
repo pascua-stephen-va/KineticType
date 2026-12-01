@@ -9,7 +9,14 @@ import {
 import { mergeKeyStatMaps } from './heatmap';
 import { DEFAULT_GUEST_PROFILE } from './profile';
 
-const VALID_DIFFICULTIES = new Set<Difficulty>(['easy', 'medium', 'hard', 'code', 'custom']);
+const VALID_DIFFICULTIES = new Set<Difficulty>([
+  'easy',
+  'medium',
+  'hard',
+  'extreme',
+  'code',
+  'custom'
+]);
 const VALID_AVATAR_COLORS = new Set(['cyan', 'emerald', 'amber', 'rose', 'indigo']);
 
 export function createBackupBundle(params: {
@@ -50,8 +57,9 @@ function sanitizeHistoryRecord(raw: unknown): HistoryRecord | null {
   if (typeof r.id !== 'string' || !r.id.trim()) return null;
   if (typeof r.name !== 'string' || !r.name.trim()) return null;
 
-  const difficulty = VALID_DIFFICULTIES.has(r.difficulty as Difficulty)
-    ? (r.difficulty as Difficulty)
+  const rawDifficulty = r.difficulty === 'symbols' || r.difficulty === 'numbers' ? 'extreme' : r.difficulty;
+  const difficulty = VALID_DIFFICULTIES.has(rawDifficulty as Difficulty)
+    ? (rawDifficulty as Difficulty)
     : 'medium';
 
   const mode = r.mode === 'blind' || r.mode === 'tester' ? r.mode : 'benchmark';

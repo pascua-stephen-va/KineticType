@@ -7,15 +7,15 @@ import { EASE_SMOOTH, fadeUpItem, staggerContainer } from '../utils/motion';
 interface SnapshotCardsProps {
   difficulty: Difficulty;
   consistency: number;
-  hasCompletedRun: boolean;
-  onOpenCertificateView: () => void;
+  historyCount: number;
+  onOpenLeaderboard: () => void;
 }
 
 export const SnapshotCards: React.FC<SnapshotCardsProps> = ({
   difficulty,
   consistency,
-  hasCompletedRun,
-  onOpenCertificateView
+  historyCount,
+  onOpenLeaderboard
 }) => {
   const meta = DIFFICULTY_META[difficulty];
   const barScale = Math.max(0.04, Math.min(1, consistency / 100));
@@ -74,7 +74,7 @@ export const SnapshotCards: React.FC<SnapshotCardsProps> = ({
         </div>
       </motion.div>
 
-      {/* Card 3: Official Record */}
+      {/* Card 3: Leaderboard & History */}
       <motion.div
         variants={fadeUpItem}
         whileHover={{ y: -2 }}
@@ -83,25 +83,25 @@ export const SnapshotCards: React.FC<SnapshotCardsProps> = ({
       >
         <div>
           <span className="font-mono text-xs text-on-surface-variant uppercase tracking-wider">
-            Official Record
+            Leaderboard
           </span>
           <p className="text-[13px] leading-5 text-on-surface mt-1">
-            {hasCompletedRun
-              ? 'Your latest benchmark run is ready for certification and diagnostic review.'
-              : 'Complete your test run to generate an accredited Typing Speed Certificate.'}
+            {historyCount > 0
+              ? `${historyCount} saved ${historyCount === 1 ? 'run' : 'runs'} ready to review, export, or compare on global standings.`
+              : 'Compare your speed on the global standings or inspect and export your saved runs.'}
           </p>
         </div>
         <motion.button
           type="button"
           whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.96 }}
-          onClick={onOpenCertificateView}
+          onClick={onOpenLeaderboard}
           className="mt-3 self-start flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-primary font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
         >
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-            visibility
+            leaderboard
           </span>
-          <span>{hasCompletedRun ? 'View Official Certificate' : 'Sample Certificate View'}</span>
+          <span>Leaderboard</span>
         </motion.button>
       </motion.div>
     </motion.section>

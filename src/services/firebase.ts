@@ -232,7 +232,7 @@ export async function submitGlobalLeaderboardEntry(
 export async function removeUserLeaderboardEntries(uid: string): Promise<void> {
   const fb = ensureFirebase();
   if (!fb) return;
-  const difficulties: CompetitiveDifficulty[] = ['easy', 'medium', 'hard', 'code'];
+  const difficulties: CompetitiveDifficulty[] = ['easy', 'medium', 'hard', 'extreme', 'code'];
   await Promise.all(
     difficulties.map((diff) =>
       deleteDoc(doc(fb.db, 'leaderboard', `${uid}_${diff}`)).catch(() => undefined)

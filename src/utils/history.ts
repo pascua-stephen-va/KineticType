@@ -9,80 +9,14 @@ import {
 export const HISTORY_STORAGE_KEY = 'kinetictype_history_v1';
 const LEGACY_LEADERBOARD_KEY = 'kinetictype_leaderboard';
 
-export const DEFAULT_HISTORY_RECORDS: HistoryRecord[] = [
-  {
-    id: 'KT-90142-HAR',
-    name: 'Elena Vance',
-    wpm: 118,
-    cpm: 598,
-    accuracy: 99,
-    consistency: 97.2,
-    correctChars: 590,
-    errorChars: 6,
-    totalTypedChars: 596,
-    difficulty: 'hard',
-    mode: 'benchmark',
-    durationSec: 60,
-    elapsedSec: 60,
-    osLayout: 'win',
-    completedAt: '2026-11-28T14:22:00.000Z',
-    isUser: false
-  },
-  {
-    id: 'KT-88310-MED',
-    name: 'Marcus Chen',
-    wpm: 104,
-    cpm: 530,
-    accuracy: 98,
-    consistency: 95.8,
-    correctChars: 520,
-    errorChars: 10,
-    totalTypedChars: 530,
-    difficulty: 'medium',
-    mode: 'benchmark',
-    durationSec: 60,
-    elapsedSec: 60,
-    osLayout: 'mac',
-    completedAt: '2026-11-29T09:15:00.000Z',
-    isUser: false
-  },
-  {
-    id: 'KT-87504-MED',
-    name: 'Priya Nair',
-    wpm: 92,
-    cpm: 474,
-    accuracy: 97,
-    consistency: 94.1,
-    correctChars: 460,
-    errorChars: 14,
-    totalTypedChars: 474,
-    difficulty: 'medium',
-    mode: 'blind',
-    durationSec: 60,
-    elapsedSec: 60,
-    osLayout: 'win',
-    completedAt: '2026-11-29T18:40:00.000Z',
-    isUser: false
-  },
-  {
-    id: 'KT-84920-MED',
-    name: 'Guest',
-    wpm: 78,
-    cpm: 412,
-    accuracy: 98,
-    consistency: 94.6,
-    correctChars: 390,
-    errorChars: 8,
-    totalTypedChars: 398,
-    difficulty: 'medium',
-    mode: 'benchmark',
-    durationSec: 60,
-    elapsedSec: 60,
-    osLayout: 'win',
-    completedAt: '2026-11-30T10:05:00.000Z',
-    isUser: true
-  }
-];
+export const LEGACY_SEEDED_HISTORY_IDS = new Set<string>([
+  'KT-90142-HAR',
+  'KT-88310-MED',
+  'KT-87504-MED',
+  'KT-84920-MED'
+]);
+
+export const DEFAULT_HISTORY_RECORDS: HistoryRecord[] = [];
 
 export function createHistoryRecordFromResult(
   result: TestSessionResult,
@@ -288,11 +222,14 @@ export function loadStoredHistory(): HistoryRecord[] {
     const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed as HistoryRecord[];
+      if (Array.isArray(parsed)) {
+        const cleaned = (parsed as HistoryRecord[]).filter(
+          (rec) => rec && typeof rec.id === 'string' && !LEGACY_SEEDED_HISTORY_IDS.has(rec.id)
+        );
+        return cleaned;
       }
     }
-    // Migrate legacy leaderboard entries if present
+    // Migrate legacy leaderboard entries if present (excluding sample seeds)
     const legacyRaw = window.localStorage.getItem(LEGACY_LEADERBOARD_KEY);
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw) as Array<{
@@ -306,28 +243,30 @@ export function loadStoredHistory(): HistoryRecord[] {
         isUser?: boolean;
       }>;
       if (Array.isArray(legacy) && legacy.length > 0) {
-        return legacy.map((entry) => ({
-          id: entry.id,
-          name: entry.name,
-          wpm: entry.wpm,
-          cpm: entry.wpm * 5,
-          accuracy: entry.accuracy,
-          consistency: 95,
-          correctChars: Math.round((entry.wpm * 5 * entry.durationSec) / 60),
-          errorChars: 0,
-          totalTypedChars: Math.round((entry.wpm * 5 * entry.durationSec) / 60),
-          difficulty: entry.difficulty,
-          mode: 'benchmark',
-          durationSec: entry.durationSec,
-          elapsedSec: entry.durationSec,
-          osLayout: 'win',
-          completedAt: entry.date ? `${entry.date}T12:00:00.000Z` : new Date().toISOString(),
-          isUser: entry.isUser
-        }));
+        return legacy
+          .filter((entry) => entry && entry.isUser && !LEGACY_SEEDED_HISTORY_IDS.has(entry.id))
+          .map((entry) => ({
+            id: entry.id,
+            name: entry.name,
+            wpm: entry.wpm,
+            cpm: entry.wpm * 5,
+            accuracy: entry.accuracy,
+            consistency: 95,
+            correctChars: Math.round((entry.wpm * 5 * entry.durationSec) / 60),
+            errorChars: 0,
+            totalTypedChars: Math.round((entry.wpm * 5 * entry.durationSec) / 60),
+            difficulty: entry.difficulty,
+            mode: 'benchmark',
+            durationSec: entry.durationSec,
+            elapsedSec: entry.durationSec,
+            osLayout: 'win',
+            completedAt: entry.date ? `${entry.date}T12:00:00.000Z` : new Date().toISOString(),
+            isUser: true
+          }));
       }
     }
   } catch {
-    // fallback to defaults if localStorage is unavailable or corrupt
+    // fallback to clean history if localStorage is unavailable or corrupt
   }
   return DEFAULT_HISTORY_RECORDS;
 }

@@ -47,7 +47,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onTriggerCloudSync,
   onClose
 }) => {
-  const [activeTab, setActiveTab] = useState<ProfileTab>(profile.isLoggedIn ? 'edit' : 'cloud');
+  const [activeTab, setActiveTab] = useState<ProfileTab>('cloud');
+  const [showLinkCloudForm, setShowLinkCloudForm] = useState<boolean>(false);
 
   // Local profile edit state
   const [name, setName] = useState<string>(profile.name);
@@ -75,7 +76,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setActiveTab(profile.isLoggedIn ? 'edit' : 'cloud');
+      setActiveTab('cloud');
+      setShowLinkCloudForm(false);
       setName(profile.isLoggedIn ? profile.name : '');
       setEmail(profile.email);
       setAvatarColor(profile.avatarColor || 'cyan');
@@ -413,35 +415,76 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </div>
                 )}
 
-                {profile.uid ? (
-                  <div className="p-4 rounded-xl bg-surface-container border border-secondary/35 flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-mono text-secondary font-semibold">
-                          Connected to Firebase Cloud
-                        </div>
-                        <div className="text-xs text-on-surface-variant mt-0.5">
-                          {profile.email || profile.name}
-                          {cloudSyncStatus ? ` · ${cloudSyncStatus}` : ''}
+                {profile.isLoggedIn && (
+                  <div
+                    data-testid="logged-in-status-card"
+                    className="p-4 rounded-xl bg-secondary/10 border border-secondary/40 flex flex-col gap-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span
+                          className="material-symbols-outlined text-[20px] text-secondary shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        >
+                          check_circle
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-mono uppercase tracking-wider text-secondary font-bold">
+                            {profile.uid
+                              ? `Logged In · Cloud Sync Active (${profile.authProvider ?? 'Firebase'})`
+                              : 'Logged In · Local Profile Active'}
+                          </div>
+                          <div className="text-sm font-semibold text-on-surface mt-0.5 truncate">
+                            {profile.name}
+                          </div>
+                          <div className="text-xs text-on-surface-variant mt-0.5 truncate">
+                            {profile.email || 'Local browser session'}
+                            {profile.uid && cloudSyncStatus ? ` · ${cloudSyncStatus}` : ''}
+                          </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void onTriggerCloudSync()}
-                        className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
-                      >
-                        Sync Now
-                      </button>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {profile.uid && (
+                          <button
+                            type="button"
+                            onClick={() => void onTriggerCloudSync()}
+                            className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                          >
+                            Sync Now
+                          </button>
+                        )}
+                        <motion.button
+                          type="button"
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.96 }}
+                          onClick={() => void handleSignOut()}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-error-crimson/15 text-error-crimson border border-error-crimson/40 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                            logout
+                          </span>
+                          <span>Log Out</span>
+                        </motion.button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleSignOut()}
-                      className="self-start text-xs font-semibold text-on-surface-variant hover:text-error-crimson transition-colors cursor-pointer"
-                    >
-                      Sign Out of Cloud Account
-                    </button>
+
+                    {!profile.uid && (
+                      <div className="pt-2 border-t border-outline-variant/25 flex items-center justify-between gap-2 text-xs text-on-surface-variant">
+                        <span>Want to sync progress across devices with Firebase Cloud?</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowLinkCloudForm((v) => !v)}
+                          className="font-mono text-primary hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          {showLinkCloudForm ? 'Hide Cloud Sign-In' : 'Connect Cloud Account'}
+                        </button>
+                      </div>
+                    )}
                   </div>
-                ) : (
+                )}
+
+                {(!profile.isLoggedIn || (!profile.uid && showLinkCloudForm)) && (
                   <>
                     {/* Social Provider: Google */}
                     <motion.button
@@ -611,8 +654,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       Compete on the Global Leaderboard (Per Difficulty)
                     </span>
                     <span className="text-[11px] text-on-surface-variant mt-0.5">
-                      Publishes your best WPM &amp; accuracy for Easy, Medium, Hard, and Code Mode
-                      so you can compete with other registered typists.
+                      Publishes your best WPM &amp; accuracy for Easy, Medium, Hard, Extreme, and
+                      Code Mode so you can compete with other registered typists.
                     </span>
                   </div>
                 </label>
@@ -632,9 +675,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleSignOut()}
-                      className="px-3 py-2 rounded-lg text-xs font-semibold text-on-surface-variant hover:text-error-crimson transition-colors cursor-pointer"
+                      className="flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold text-error-crimson hover:bg-error-crimson/10 transition-colors cursor-pointer"
                     >
-                      Sign Out
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        logout
+                      </span>
+                      <span>Log Out</span>
                     </button>
                   ) : (
                     <span />

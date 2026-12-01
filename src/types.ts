@@ -1,7 +1,7 @@
 export type AppMode = 'benchmark' | 'tester' | 'blind';
 export type OSLayout = 'win' | 'mac';
-export type Difficulty = 'easy' | 'medium' | 'hard' | 'code' | 'custom';
-export type CompetitiveDifficulty = 'easy' | 'medium' | 'hard' | 'code';
+export type Difficulty = 'easy' | 'medium' | 'hard' | 'extreme' | 'code' | 'custom';
+export type CompetitiveDifficulty = 'easy' | 'medium' | 'hard' | 'extreme' | 'code';
 export type CodeLanguage = 'typescript' | 'python' | 'json' | 'bash';
 export type SwitchProfile = 'blue' | 'brown' | 'red' | 'muted';
 export type HistorySortBy = 'recent' | 'wpm';

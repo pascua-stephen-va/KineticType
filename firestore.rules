@@ -22,14 +22,14 @@ service cloud.firestore {
     }
 
     // Public per-difficulty Global Leaderboard (only opt-in registered users can post their own records)
-    // Document ID format: "{uid}_{difficulty}" where difficulty in ['easy', 'medium', 'hard', 'code']
+    // Document ID format: "{uid}_{difficulty}" where difficulty in ['easy', 'medium', 'hard', 'extreme', 'code']
     match /leaderboard/{entryId} {
       allow read: if true;
 
       allow create, update: if isSignedIn()
         && request.resource.data.uid == request.auth.uid
         && entryId == (request.auth.uid + '_' + request.resource.data.difficulty)
-        && request.resource.data.difficulty in ['easy', 'medium', 'hard', 'code']
+        && request.resource.data.difficulty in ['easy', 'medium', 'hard', 'extreme', 'code']
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
         && request.resource.data.name.size() <= 60

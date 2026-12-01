@@ -36,7 +36,7 @@ export const CODE_SNIPPETS_BY_LANGUAGE: Record<CodeLanguage, string[]> = {
   ],
   json: [
     '{"keyboard": {"layout": "ANSI-109", "pollingHz": 1000, "nkro": true, "switches": ["blue", "brown", "red"], "debounceMs": 5}}',
-    '{"schemaVersion": 1, "profile": {"name": "Alex", "level": 14, "xp": 420, "compete": true}, "bestWpm": {"easy": 112, "medium": 98, "hard": 84, "code": 79}}',
+    '{"schemaVersion": 1, "profile": {"name": "Jordan", "level": 8, "xp": 240, "compete": true}, "bestWpm": {"easy": 112, "medium": 98, "hard": 84, "code": 79}}',
     '{"pipeline": {"steps": ["lint", "typecheck", "test", "build"], "env": {"NODE_ENV": "production", "CI": true}, "retries": 2}}'
   ],
   bash: [
@@ -67,10 +67,18 @@ export const PASSAGES_BY_DIFFICULTY: Record<Exclude<Difficulty, 'code' | 'custom
     'mechanical switches register actuation halfway down the stem giving experienced typists immediate physical confirmation before bottoming out on the plate'
   ],
   hard: [
-    'const metrics = { wpm: 112, accuracy: 98.4, nkro: true }; // verify 109-key scan-codes @ 1000Hz polling rate!',
-    'In 2026, low-latency USB-C controllers (1ms polling) eliminated 99.7% of matrix ghosting across multi-key chords: Ctrl+Shift+Enter & Alt+Tab.',
-    'SELECT session_id, net_wpm, error_rate FROM benchmarks WHERE elapsed_sec >= 60 AND consistency > 92.5 ORDER BY net_wpm DESC;',
-    'Keycap tolerances (+/- 0.05mm) & PBT double-shot legends endure 50M+ actuations—delivering crisp acoustic resonance at 62g spring force!'
+    'Distributed consensus protocols reconcile asynchronous network partitions while preserving deterministic state machines across geographically replicated clusters.',
+    'Ergonomic split layouts minimize ulnar deviation and repetitive strain, empowering seasoned engineers to sustain extraordinary cadence throughout demanding marathons.',
+    'Uncompromising cryptographic verification guarantees immutable provenance; subtle implementation anomalies can jeopardize otherwise resilient infrastructure.',
+    'Acoustic dampening layers, lubricated stabilizers, and precision-milled aluminum plates orchestrate remarkable tactile clarity during extended composition sessions.'
+  ],
+  extreme: [
+    '!@#$ 2026 %^&* (109) _+-= [42.85%] {99.95} |; :"\', .<>? /~` -> $1,024.50 => :: !== === && || ?? += ** #v4.12',
+    'Order #48291: 14 x $29.95 = $419.30 | Tax 8.25% ($34.59) | Total $453.89; {net/gross} && [status==200] -> 2026-12-01',
+    '{ [ (192.168.1.254:8080) ] } !? :: // \\\\ $HOME/.config/v2.yml && echo "ok:99%" || exit 1; key=3000&flag=true',
+    'fn(x=3.14, y=2.71) => (x !== y) ? [64, 128, 256] : { rate: ~99.98%, port: 5432 }; /\\d+\\.\\d{2}/gi ^0xFF$',
+    'user_94@domain.io #build-708 $price_usd +12.5% -5.0% (Lat:37.7749, Lon:-122.4194) [a|b|c] {id:65535; ping:11.4ms}',
+    'v4.12.8-rc.3 | 1000Hz | 10/25/50/75/100% | $0.05 -> $9,999.99 | "quoted" \'single\' `tpl_${4096}` !== null ?? 0'
   ]
 };
 
@@ -89,9 +97,15 @@ export const DIFFICULTY_META: Record<
     description: 'Balanced cadence test comprising engineering terminology and fluid syntax.'
   },
   hard: {
-    title: 'Symbols & Numerals',
-    badge: 'Punctuation & Numbers',
-    description: 'High-precision gauntlet testing shifted symbols, numerals, and brackets.'
+    title: 'Hard Prose',
+    badge: 'Advanced Vocabulary',
+    description: 'Dense technical vocabulary, capitalization, and formal punctuation without symbol spam.'
+  },
+  extreme: {
+    title: 'Extreme Challenge',
+    badge: 'Symbols & Numbers',
+    description:
+      'High-intensity precision drill combining shifted symbols, brackets, operators, digits, decimals, and currency.'
   },
   code: {
     title: 'Code Mode',
@@ -140,6 +154,43 @@ export function saveStoredCustomPassage(text: string): void {
   }
 }
 
+export function getPassageBankLength(difficulty: Difficulty, codeLanguage: CodeLanguage = 'typescript'): number {
+  if (difficulty === 'custom') return 1;
+  if (difficulty === 'code') return CODE_SNIPPETS_BY_LANGUAGE[codeLanguage].length;
+  return PASSAGES_BY_DIFFICULTY[difficulty].length;
+}
+
+/**
+ * Picks a new randomized passage seed guaranteed to start on a different passage index than the previous seed when multiple passages exist.
+ */
+export function pickNextRandomPassageSeed(
+  previousSeed: number,
+  bankLength: number,
+  randomFn: () => number = Math.random
+): number {
+  const safeBankLength = Math.max(1, Math.floor(bankLength));
+  const prevSlot = Math.abs(previousSeed) % safeBankLength;
+
+  if (safeBankLength === 1) {
+    return previousSeed + 1;
+  }
+
+  // Pick a random slot among the remaining (bankLength - 1) slots so consecutive resets always open with a different passage
+  const offset = 1 + Math.floor(randomFn() * (safeBankLength - 1));
+  const nextSlot = (prevSlot + offset) % safeBankLength;
+  const salt = Math.floor(randomFn() * 10000) * safeBankLength;
+  const candidate = salt + nextSlot;
+  return candidate === previousSeed ? candidate + safeBankLength : candidate;
+}
+
+function createSeededRng(seed: number): () => number {
+  let state = (Math.abs(Math.floor(seed)) + 1) >>> 0;
+  return () => {
+    state = (1664525 * state + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+}
+
 export function buildExtendedPassage(
   difficulty: Difficulty,
   startIndex: number,
@@ -163,15 +214,29 @@ export function buildExtendedPassage(
       ? CODE_SNIPPETS_BY_LANGUAGE[options?.codeLanguage ?? 'typescript']
       : PASSAGES_BY_DIFFICULTY[difficulty];
 
+  const firstIdx = Math.abs(startIndex) % bank.length;
+  const rng = createSeededRng(startIndex * 31 + bank.length);
+
+  // Start with the deterministic opening slot for this seed, then randomize remaining passage order
+  const remainingIndices: number[] = [];
+  for (let i = 0; i < bank.length; i++) {
+    if (i !== firstIdx) remainingIndices.push(i);
+  }
+  for (let i = remainingIndices.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [remainingIndices[i], remainingIndices[j]] = [remainingIndices[j], remainingIndices[i]];
+  }
+  const order = [firstIdx, ...remainingIndices];
+
   const chunks: string[] = [];
   let wordCount = 0;
-  let idx = Math.abs(startIndex) % bank.length;
+  let cursor = 0;
 
   while (wordCount < minWords) {
-    const snippet = bank[idx % bank.length];
+    const snippet = bank[order[cursor % order.length]];
     chunks.push(snippet);
     wordCount += snippet.split(' ').length;
-    idx++;
+    cursor++;
   }
 
   return chunks.join(' ');

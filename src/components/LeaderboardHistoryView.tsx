@@ -378,8 +378,8 @@ export const LeaderboardHistoryView: React.FC<LeaderboardHistoryViewProps> = ({
 
           <p className="text-[11px] font-mono text-on-surface-variant">
             {isFirebaseConfigured
-              ? 'Registered users who opt in automatically post their personal best per difficulty (Easy, Medium, Hard, Code Mode).'
-              : 'Showing local preview rankings. Connect your Firebase project via VITE_FIREBASE_* env vars to enable live cross-user cloud standings.'}
+              ? 'Registered users who opt in automatically post their personal best per difficulty (Easy, Medium, Hard, Extreme, Code Mode).'
+              : 'Showing local rankings. Connect your Firebase project via VITE_FIREBASE_* env vars to enable live cross-user cloud standings.'}
           </p>
         </div>
       ) : (
@@ -441,7 +441,8 @@ export const LeaderboardHistoryView: React.FC<LeaderboardHistoryViewProps> = ({
                 <option value="all">All Difficulties</option>
                 <option value="easy">Easy</option>
                 <option value="medium">Medium</option>
-                <option value="hard">Hard</option>
+                <option value="hard">Hard (Prose)</option>
+                <option value="extreme">Extreme (Symbols &amp; Numbers)</option>
                 <option value="code">Code Mode</option>
                 <option value="custom">Custom Passage</option>
               </select>
@@ -518,9 +519,13 @@ export const LeaderboardHistoryView: React.FC<LeaderboardHistoryViewProps> = ({
                 <span className="material-symbols-outlined text-[28px] text-on-surface-variant" aria-hidden="true">
                   history
                 </span>
-                <p className="text-sm font-semibold text-on-surface">No matching test records yet</p>
+                <p className="text-sm font-semibold text-on-surface">
+                  {records.length === 0 ? 'Your history is clean' : 'No matching test records'}
+                </p>
                 <p className="text-xs text-on-surface-variant">
-                  Adjust your filter or finish a typing run to log a new record to your history.
+                  {records.length === 0
+                    ? 'Complete a typing run to log your first record and unlock CSV/JSON exports.'
+                    : 'Adjust your filter or finish a typing run to log a new record to your history.'}
                 </p>
               </div>
             ) : (

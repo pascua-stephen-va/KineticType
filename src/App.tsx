@@ -13,7 +13,9 @@ import { LeaderboardModal, ShortcutsModal } from './components/UtilityModals';
 import {
   buildExtendedPassage,
   CODE_LANGUAGE_META,
+  getPassageBankLength,
   loadStoredCustomPassage,
+  pickNextRandomPassageSeed,
   saveStoredCustomPassage
 } from './data/passages';
 import {
@@ -22,6 +24,7 @@ import {
   removeUserLeaderboardEntries,
   resolveProviderKind,
   saveCloudUserData,
+  signOutFirebase,
   submitGlobalLeaderboardEntry,
   subscribeFirebaseAuth
 } from './services/firebase';
@@ -65,7 +68,6 @@ import {
   appendHistoryRecord,
   createHistoryRecordFromResult,
   createResultFromHistoryRecord,
-  DEFAULT_HISTORY_RECORDS,
   loadStoredHistory,
   removeHistoryRecord,
   saveStoredHistory,
@@ -82,6 +84,7 @@ import {
   awardProfileXp,
   calculateRunXp,
   createFreshLevelOneProfile,
+  DEFAULT_GUEST_PROFILE,
   getRankTitleForLevel,
   loadStoredProfile,
   saveStoredProfile
@@ -229,7 +232,14 @@ export default function App() {
     if (!isFirebaseConfigured) return;
 
     const unsubscribe = subscribeFirebaseAuth(async (fbUser) => {
-      if (!fbUser) return;
+      if (!fbUser) {
+        if (latestDataRef.current.userProfile.uid) {
+          setUserProfile(DEFAULT_GUEST_PROFILE);
+          saveStoredProfile(DEFAULT_GUEST_PROFILE);
+          setCloudSyncStatus(null);
+        }
+        return;
+      }
       const provider = resolveProviderKind(fbUser);
       setCloudSyncStatus('Syncing...');
       try {
@@ -465,16 +475,28 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [isTestActive, completeTest]);
 
-  // Reset Typing Test
+  // Reset Typing Test (randomizes passage seed unless an explicit seed is supplied)
   const resetTest = useCallback(
     (
       nextDifficulty: Difficulty = difficulty,
-      nextSeed: number = passageSeed,
+      nextSeed?: number,
       nextDuration: number = durationSec,
       nextCodeLang: CodeLanguage = codeLanguage,
       nextCustomText: string = customPassage
     ) => {
-      const generatedWords = buildExtendedPassage(nextDifficulty, nextSeed, 90, {
+      const resolvedSeed =
+        nextSeed !== undefined
+          ? nextSeed
+          : nextDifficulty === 'custom'
+            ? 0
+            : pickNextRandomPassageSeed(
+                passageSeed,
+                getPassageBankLength(nextDifficulty, nextCodeLang)
+              );
+
+      setPassageSeed(resolvedSeed);
+
+      const generatedWords = buildExtendedPassage(nextDifficulty, resolvedSeed, 90, {
         codeLanguage: nextCodeLang,
         customPassage: nextCustomText
       }).split(' ');
@@ -501,6 +523,10 @@ export default function App() {
         setStatusMessage('Blind Typing Mode Active · Visual feedback masked');
       } else if (mode === 'tester') {
         setStatusMessage('Keyboard Tester Mode Active · Strike every physical keycap to verify registers');
+      } else if (nextDifficulty === 'extreme') {
+        setStatusMessage(
+          'Extreme (Symbols & Numbers) Loaded · Type to drill shifted symbols & digits'
+        );
       } else if (nextDifficulty === 'code') {
         setStatusMessage(`Code Mode (${CODE_LANGUAGE_META[nextCodeLang].label}) · Type to start benchmark`);
       } else if (nextDifficulty === 'custom') {
@@ -513,6 +539,11 @@ export default function App() {
     },
     [codeLanguage, customPassage, difficulty, durationSec, mode, passageSeed]
   );
+
+  const handleCloseResults = useCallback(() => {
+    setIsResultsOpen(false);
+    resetTest();
+  }, [resetTest]);
 
   const handleModeChange = (nextMode: AppMode) => {
     setMode(nextMode);
@@ -528,7 +559,7 @@ export default function App() {
 
   const handleDurationChange = (nextSec: number) => {
     setDurationSec(nextSec);
-    resetTest(difficulty, passageSeed, nextSec, codeLanguage, customPassage);
+    resetTest(difficulty, undefined, nextSec, codeLanguage, customPassage);
   };
 
   const handleDifficultyChange = (nextDiff: Difficulty) => {
@@ -536,12 +567,12 @@ export default function App() {
     if (nextDiff === 'custom') {
       setIsCustomPassageOpen(true);
     }
-    resetTest(nextDiff, passageSeed, durationSec, codeLanguage, customPassage);
+    resetTest(nextDiff, undefined, durationSec, codeLanguage, customPassage);
   };
 
   const handleCodeLanguageChange = (nextLang: CodeLanguage) => {
     setCodeLanguage(nextLang);
-    resetTest('code', passageSeed, durationSec, nextLang, customPassage);
+    resetTest('code', undefined, durationSec, nextLang, customPassage);
   };
 
   const handleApplyCustomPassage = (normalizedText: string) => {
@@ -552,9 +583,7 @@ export default function App() {
   };
 
   const handleNewPrompt = () => {
-    const nextSeed = passageSeed + 1;
-    setPassageSeed(nextSeed);
-    resetTest(difficulty, nextSeed, durationSec, codeLanguage, customPassage);
+    resetTest(difficulty, undefined, durationSec, codeLanguage, customPassage);
   };
 
   const handlePacerSettingsChange = (next: PacerSettings) => {
@@ -642,9 +671,11 @@ export default function App() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && anyModalOpen) {
+        if (isResultsOpen) {
+          handleCloseResults();
+        }
         setIsProfileOpen(false);
         setIsCustomPassageOpen(false);
-        setIsResultsOpen(false);
         setIsLeaderboardOpen(false);
         setIsShortcutsOpen(false);
         return;
@@ -947,6 +978,7 @@ export default function App() {
     completeTest,
     customPassage,
     difficulty,
+    handleCloseResults,
     isCustomPassageOpen,
     isLeaderboardOpen,
     isProfileOpen,
@@ -966,13 +998,6 @@ export default function App() {
     return lastResult ?? buildSessionResult(true);
   }, [lastResult, buildSessionResult]);
 
-  const handleOpenSampleOrLastResults = () => {
-    if (!lastResult) {
-      setLastResult(buildSessionResult(true));
-    }
-    setIsResultsOpen(true);
-  };
-
   const handleSelectHistoryRecord = useCallback((record: HistoryRecord) => {
     setLastResult(createResultFromHistoryRecord(record));
     setIsLeaderboardOpen(false);
@@ -989,9 +1014,8 @@ export default function App() {
 
   const handleClearUserHistory = useCallback(() => {
     setHistoryRecords(() => {
-      const baseline = DEFAULT_HISTORY_RECORDS.filter((rec) => !rec.isUser);
-      saveStoredHistory(baseline);
-      return baseline;
+      saveStoredHistory([]);
+      return [];
     });
   }, []);
 
@@ -1018,6 +1042,16 @@ export default function App() {
     },
     [syncToCloudIfConnected]
   );
+
+  const handleSignOut = useCallback(async () => {
+    if (latestDataRef.current.userProfile.uid && isFirebaseConfigured) {
+      await signOutFirebase().catch(() => undefined);
+    }
+    setUserProfile(DEFAULT_GUEST_PROFILE);
+    saveStoredProfile(DEFAULT_GUEST_PROFILE);
+    setCloudSyncStatus(null);
+    setStatusMessage('Logged out · Continuing in guest mode');
+  }, []);
 
   const handleToggleCompete = useCallback(
     (enabled: boolean) => {
@@ -1109,6 +1143,7 @@ export default function App() {
           onResetTester={handleClearMatrix}
           profile={userProfile}
           onOpenProfileModal={() => setIsProfileOpen(true)}
+          onSignOut={() => void handleSignOut()}
         />
 
         <main className="flex-1 w-full pt-6 pb-10 relative print:hidden">
@@ -1171,8 +1206,8 @@ export default function App() {
             <SnapshotCards
               difficulty={difficulty}
               consistency={consistency}
-              hasCompletedRun={lastResult !== null && !isTestActive}
-              onOpenCertificateView={handleOpenSampleOrLastResults}
+              historyCount={historyRecords.length}
+              onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
             />
           </div>
         </main>
@@ -1183,60 +1218,45 @@ export default function App() {
           transition={{ duration: 0.4, delay: 0.25, ease: EASE_SMOOTH }}
           className="w-full bg-surface-container-lowest py-4 border-t border-outline-variant/25 print:hidden"
         >
-          <div className="max-w-7xl mx-auto px-4 sm:px-8 flex flex-col md:flex-row items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 sm:gap-4 font-mono text-xs text-on-surface-variant">
-              <span className="tabular-nums">
-                Keys Verified:{' '}
-                <strong className="text-secondary">
-                  {Math.min(TOTAL_KEYS_COUNT, testedCodes.size)}/{TOTAL_KEYS_COUNT}
-                </strong>
-              </span>
-              <span className="hidden sm:inline text-outline-variant">·</span>
-              <span>
-                Global Benchmark Avg: <strong className="text-primary">42 WPM</strong>
-              </span>
-              <span className="hidden sm:inline text-outline-variant">·</span>
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={() => setIsLeaderboardOpen(true)}
-                className="text-on-surface-variant hover:text-secondary transition-colors flex items-center gap-1 cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  leaderboard
-                </span>
-                <span>Leaderboard</span>
-              </motion.button>
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={() => window.print()}
-                className="text-on-surface-variant hover:text-primary transition-colors flex items-center gap-1 cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  workspace_premium
-                </span>
-                <span>Print Certificate</span>
-              </motion.button>
-            </div>
-
-            <div className="flex items-center gap-3 font-sans text-xs text-on-surface-variant">
+          <div className="max-w-7xl mx-auto px-4 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
+            {/* Utility Actions: Shortcuts, Feedback */}
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 font-sans text-xs text-on-surface-variant">
               <motion.button
                 type="button"
                 whileHover={{ scale: 1.03 }}
                 whileTap={{ scale: 0.95 }}
                 onClick={() => setIsShortcutsOpen(true)}
-                className="flex items-center gap-1 text-on-surface-variant hover:text-on-surface transition-colors font-semibold cursor-pointer"
+                className="text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1.5 font-medium cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                   keyboard_command_key
                 </span>
                 <span>Shortcuts</span>
               </motion.button>
-              <span className="text-outline-variant">·</span>
-              <span>© 2026 KineticType Labs · 109-Key hardware &amp; cadence engine</span>
+
+              <motion.a
+                href="https://forms.gle/5MJcBRTK3MYjRZsN9"
+                target="_blank"
+                rel="noopener noreferrer"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.95 }}
+                className="text-on-surface-variant hover:text-primary transition-colors flex items-center gap-1.5 font-medium cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  rate_review
+                </span>
+                <span>Feedback</span>
+              </motion.a>
+            </div>
+
+            {/* Brand Attribution: © 2026 KineticType · Powered by WebVibe */}
+            <div className="flex items-center gap-2.5 font-sans text-xs text-on-surface-variant">
+              <span>© 2026 KineticType · Powered by</span>
+              <img
+                src={theme === 'dark' ? './webvibe-logo-dark.png' : './webvibe-logo-light.png'}
+                alt="WebVibe"
+                className="h-6 sm:h-7 w-auto object-contain block select-none"
+              />
             </div>
           </div>
         </motion.footer>
@@ -1251,7 +1271,7 @@ export default function App() {
           onSelectHistoryRecord={handleSelectHistoryRecord}
           onDeleteHistoryRecord={handleDeleteHistoryRecord}
           onClearUserHistory={handleClearUserHistory}
-          onClose={() => setIsResultsOpen(false)}
+          onClose={handleCloseResults}
           onPrintCertificate={() => window.print()}
           onRestart={() => resetTest()}
         />
