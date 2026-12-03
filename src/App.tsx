@@ -1252,11 +1252,22 @@ export default function App() {
             {/* Brand Attribution: © 2026 KineticType · Powered by WebVibe */}
             <div className="flex items-center gap-2.5 font-sans text-xs text-on-surface-variant">
               <span>© 2026 KineticType · Powered by</span>
-              <img
-                src={theme === 'dark' ? './webvibe-logo-dark.png' : './webvibe-logo-light.png'}
-                alt="WebVibe"
-                className="h-6 sm:h-7 w-auto object-contain block select-none"
-              />
+              <motion.a
+                href="https://webvi.be/"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="WebVibe"
+                title="Visit WebVibe"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                className="inline-flex items-center hover:opacity-90 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+              >
+                <img
+                  src={theme === 'dark' ? './webvibe-logo-dark.png' : './webvibe-logo-light.png'}
+                  alt="WebVibe"
+                  className="h-6 sm:h-7 w-auto object-contain block select-none"
+                />
+              </motion.a>
             </div>
           </div>
         </motion.footer>
