@@ -1,4 +1,6 @@
 export type AppMode = 'benchmark' | 'tester' | 'blind';
+export type TestFormat = 'timed' | 'words' | 'quote' | 'daily';
+export type KeyboardLayoutPreset = '60' | '75' | 'tkl' | 'full';
 export type OSLayout = 'win' | 'mac';
 export type Difficulty = 'easy' | 'medium' | 'hard' | 'extreme' | 'code' | 'custom';
 export type CompetitiveDifficulty = 'easy' | 'medium' | 'hard' | 'extreme' | 'code';
@@ -9,6 +11,24 @@ export type DifficultyFilter = 'all' | Difficulty;
 export type KeyboardOverlayMode = 'hardware' | 'accuracy' | 'latency';
 export type PacerMode = 'off' | 'pb' | 'target';
 export type AuthProviderKind = 'local' | 'google' | 'email';
+
+export interface ConfusedKeyPair {
+  expected: string;
+  actual: string;
+  count: number;
+}
+
+export interface MistypedWordSummary {
+  word: string;
+  errors: number;
+}
+
+export interface DailyStreakState {
+  currentStreak: number;
+  bestStreak: number;
+  lastCompletedDate: string | null;
+  completedDates: string[];
+}
 
 export interface KeyLatencyStat {
   key: string;
@@ -65,6 +85,8 @@ export interface TestSessionResult {
   difficulty: Difficulty;
   codeLanguage?: CodeLanguage;
   mode: AppMode;
+  testFormat?: TestFormat;
+  wordCountTarget?: number;
   osLayout: OSLayout;
   wpmTimeline: number[];
   trickyKeys: {
@@ -72,6 +94,8 @@ export interface TestSessionResult {
     mostErrored: { key: string; errors: number } | null;
     fastest: { key: string; avgMs: number } | null;
   };
+  confusedPairs?: ConfusedKeyPair[];
+  mistypedWords?: MistypedWordSummary[];
   completedAt: string;
 }
 

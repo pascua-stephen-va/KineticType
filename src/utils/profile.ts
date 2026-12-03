@@ -1,4 +1,4 @@
-import { UserProfile } from '../types';
+import { AuthProviderKind, UserProfile } from '../types';
 
 export const PROFILE_STORAGE_KEY = 'kinetictype_profile_v1';
 
@@ -86,6 +86,47 @@ export function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+export interface AuthUserLike {
+  uid: string;
+  displayName?: string | null;
+  email?: string | null;
+  photoURL?: string | null;
+}
+
+/**
+ * Immediately reconciles an authenticated Firebase user into the local UserProfile
+ * so login state is recognized right away even if cloud Firestore sync is offline or delayed.
+ */
+export function applyAuthenticatedUserToProfile(
+  authUser: AuthUserLike,
+  currentProfile: UserProfile,
+  provider: AuthProviderKind
+): UserProfile {
+  const isSameCloudUser = currentProfile.uid === authUser.uid;
+  const fallbackName =
+    authUser.displayName?.trim() ||
+    authUser.email?.split('@')[0]?.trim() ||
+    (currentProfile.name && currentProfile.name !== 'Guest' ? currentProfile.name : 'Typist');
+
+  const resolvedName =
+    isSameCloudUser && currentProfile.name && currentProfile.name !== 'Guest'
+      ? currentProfile.name
+      : fallbackName;
+
+  return {
+    ...currentProfile,
+    isLoggedIn: true,
+    uid: authUser.uid,
+    authProvider: provider,
+    name: resolvedName,
+    email: authUser.email || currentProfile.email || '',
+    photoURL: authUser.photoURL || currentProfile.photoURL,
+    useDefaultPhoto: false,
+    level: Math.max(1, currentProfile.level || 1),
+    xp: Math.max(0, currentProfile.xp || 0)
+  };
+}
+
 export function loadStoredProfile(): UserProfile {
   if (typeof window === 'undefined') return DEFAULT_GUEST_PROFILE;
   try {
@@ -94,12 +135,17 @@ export function loadStoredProfile(): UserProfile {
       const parsed = JSON.parse(raw) as Partial<UserProfile>;
       if (parsed && typeof parsed.name === 'string' && parsed.name.trim().length > 0) {
         // Migrate legacy Alex Rivera placeholder guest sessions cleanly
-        if (!parsed.isLoggedIn && parsed.name === 'Alex Rivera') {
+        if (!parsed.isLoggedIn && !parsed.uid && parsed.name === 'Alex Rivera') {
           return DEFAULT_GUEST_PROFILE;
         }
+        // Any profile with a cloud uid or explicit logged-in flag stays logged in
+        const normalizedLoggedIn = Boolean(
+          parsed.isLoggedIn || (typeof parsed.uid === 'string' && parsed.uid.trim().length > 0)
+        );
         return {
           ...DEFAULT_GUEST_PROFILE,
           ...parsed,
+          isLoggedIn: normalizedLoggedIn,
           useDefaultPhoto: false,
           level: Math.max(1, Number(parsed.level) || 1),
           xp: Math.max(0, Number(parsed.xp) || 0)

@@ -2,6 +2,12 @@ import { AnimatePresence, motion } from 'motion/react';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CODE_LANGUAGE_META } from '../data/passages';
 import { AppMode, CodeLanguage, Difficulty, PacerSettings } from '../types';
+import {
+  ArenaCaretStyle,
+  ArenaFontSize,
+  ArenaPreferences,
+  getArenaTypographySpec
+} from '../utils/arenaPrefs';
 import { EASE_SMOOTH, SPRING_PILL, SPRING_SNAPPY } from '../utils/motion';
 import {
   computeGhostCaretPosition,
@@ -23,6 +29,9 @@ interface TypingArenaProps {
   codeLanguage: CodeLanguage;
   onCodeLanguageChange: (lang: CodeLanguage) => void;
   onOpenCustomPassage: () => void;
+  arenaPrefs: ArenaPreferences;
+  onArenaPrefsChange: (next: ArenaPreferences) => void;
+  isCapsLockOn: boolean;
   pacerSettings: PacerSettings;
   activePacerWpm: number | null;
   personalBestWpm: number;
@@ -48,6 +57,9 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
   codeLanguage,
   onCodeLanguageChange,
   onOpenCustomPassage,
+  arenaPrefs,
+  onArenaPrefsChange,
+  isCapsLockOn,
   pacerSettings,
   activePacerWpm,
   personalBestWpm,
@@ -64,7 +76,11 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
 }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const wordsContainerRef = useRef<HTMLDivElement>(null);
-  const [caretPos, setCaretPos] = useState<{ left: number; top: number }>({ left: 0, top: 6 });
+  const [caretPos, setCaretPos] = useState<{ left: number; top: number; width: number }>({
+    left: 0,
+    top: 6,
+    width: 14
+  });
   const [scrollOffsetY, setScrollOffsetY] = useState<number>(0);
 
   // Ghost Pacer live state (updates smoothly at 100ms only when active)
@@ -75,12 +91,19 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
     visible: false
   });
   const [showPacerMenu, setShowPacerMenu] = useState<boolean>(false);
+  const [showStyleMenu, setShowStyleMenu] = useState<boolean>(false);
+
+  const typoSpec = useMemo(
+    () => getArenaTypographySpec(arenaPrefs.fontSize, difficulty === 'code'),
+    [arenaPrefs.fontSize, difficulty]
+  );
 
   useEffect(() => {
-    if (isTestActive && showPacerMenu) {
-      setShowPacerMenu(false);
+    if (isTestActive) {
+      if (showPacerMenu) setShowPacerMenu(false);
+      if (showStyleMenu) setShowStyleMenu(false);
     }
-  }, [isTestActive, showPacerMenu]);
+  }, [isTestActive, showPacerMenu, showStyleMenu]);
 
   useEffect(() => {
     if (!isTestActive || !activePacerWpm || testStartPerfMs === null) {
@@ -119,21 +142,22 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
 
     const left = targetCharEl.offsetLeft;
     const top = targetCharEl.offsetTop;
-    const lineHeight = 48;
+    const charWidth = Math.max(10, targetCharEl.offsetWidth || 14);
+    const lineHeight = typoSpec.lineHeightPx;
 
     const currentLine = Math.floor(top / lineHeight);
     const nextScroll = currentLine >= 2 ? (currentLine - 1) * lineHeight : 0;
 
     setScrollOffsetY(nextScroll);
-    setCaretPos({ left, top: top - nextScroll + 6 });
+    setCaretPos({ left, top: top - nextScroll + typoSpec.caretOffsetY, width: charWidth });
 
     // Compute Ghost Pacer coordinates relative to scrolled viewport
     if (ghostCaret && activePacerWpm) {
       const ghostWordEl = containerEl.children[ghostCaret.wordIndex] as HTMLElement | undefined;
       const ghostCharEl = ghostWordEl?.children[ghostCaret.charIndex] as HTMLElement | undefined;
       if (ghostCharEl) {
-        const gTop = ghostCharEl.offsetTop - nextScroll + 6;
-        const isInViewport = gTop >= -10 && gTop <= 132;
+        const gTop = ghostCharEl.offsetTop - nextScroll + typoSpec.caretOffsetY;
+        const isInViewport = gTop >= -10 && gTop <= typoSpec.viewportHeightPx - 14;
         setGhostPos({ left: ghostCharEl.offsetLeft, top: gTop, visible: isInViewport });
       } else {
         setGhostPos((prev) => ({ ...prev, visible: false }));
@@ -146,17 +170,35 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
   useLayoutEffect(() => {
     updateCaretAndScroll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wordIndex, charIndex, words, ghostCaret?.wordIndex, ghostCaret?.charIndex, activePacerWpm]);
+  }, [
+    wordIndex,
+    charIndex,
+    words,
+    ghostCaret?.wordIndex,
+    ghostCaret?.charIndex,
+    activePacerWpm,
+    arenaPrefs.fontSize,
+    difficulty
+  ]);
 
   useEffect(() => {
     const handleResize = () => updateCaretAndScroll();
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wordIndex, charIndex, words, ghostCaret?.wordIndex, ghostCaret?.charIndex, activePacerWpm]);
+  }, [
+    wordIndex,
+    charIndex,
+    words,
+    ghostCaret?.wordIndex,
+    ghostCaret?.charIndex,
+    activePacerWpm,
+    arenaPrefs.fontSize
+  ]);
 
   const handleArenaClick = () => {
     if (showPacerMenu) setShowPacerMenu(false);
+    if (showStyleMenu) setShowStyleMenu(false);
     inputRef.current?.focus();
     onFocusChange(true);
   };
@@ -175,7 +217,7 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
       transition={{ duration: 0.3, delay: 0.08, ease: EASE_SMOOTH }}
       aria-label="Typing arena"
       onClick={handleArenaClick}
-      className={`relative bg-surface-glass backdrop-blur-2xl p-4 sm:p-6 rounded-xl shadow-xl border transition-colors duration-200 cursor-text ${
+      className={`relative z-20 bg-surface-glass backdrop-blur-2xl p-4 sm:p-6 rounded-xl shadow-xl border transition-colors duration-200 cursor-text ${
         isFocused
           ? 'border-primary/45 shadow-[0_8px_32px_rgba(76,215,246,0.08)]'
           : 'border-outline-variant/30'
@@ -248,6 +290,146 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
             </div>
           )}
 
+          {/* Arena Style & Focus Preferences Popover */}
+          <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.96 }}
+              aria-expanded={showStyleMenu}
+              aria-label="Customize typing arena style"
+              onClick={() => {
+                setShowStyleMenu((v) => !v);
+                setShowPacerMenu(false);
+              }}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                showStyleMenu
+                  ? 'bg-primary/15 border-primary/50 text-primary'
+                  : 'bg-surface-container-high border-outline-variant/35 text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                text_fields
+              </span>
+              <span>Style</span>
+            </motion.button>
+
+            <AnimatePresence>
+              {showStyleMenu && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                  transition={{ duration: 0.14, ease: EASE_SMOOTH }}
+                  className="absolute right-0 mt-1.5 w-64 rounded-xl bg-surface-container-low border border-outline-variant/40 shadow-2xl p-3 z-30 flex flex-col gap-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-on-surface-variant">
+                      Arena Appearance
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Close style menu"
+                      onClick={() => {
+                        setShowStyleMenu(false);
+                        inputRef.current?.focus();
+                      }}
+                      className="text-on-surface-variant hover:text-on-surface p-0.5 rounded cursor-pointer leading-none"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        close
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Font Size */}
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] font-mono text-on-surface-variant">Font Size</span>
+                    <div className="grid grid-cols-3 gap-1 bg-surface-container p-1 rounded-lg border border-outline-variant/30">
+                      {(
+                        [
+                          { id: 'compact', label: 'Compact' },
+                          { id: 'standard', label: 'Standard' },
+                          { id: 'large', label: 'Large' }
+                        ] as { id: ArenaFontSize; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            onArenaPrefsChange({ ...arenaPrefs, fontSize: opt.id })
+                          }
+                          className={`py-1 px-1.5 rounded-md text-[11px] font-mono font-semibold cursor-pointer whitespace-nowrap ${
+                            arenaPrefs.fontSize === opt.id
+                              ? 'bg-primary text-on-primary font-bold'
+                              : 'text-on-surface-variant hover:text-on-surface'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Caret Style */}
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] font-mono text-on-surface-variant">Caret Style</span>
+                    <div className="grid grid-cols-3 gap-1 bg-surface-container p-1 rounded-lg border border-outline-variant/30">
+                      {(
+                        [
+                          { id: 'line', label: 'Line' },
+                          { id: 'block', label: 'Block' },
+                          { id: 'underline', label: 'Underline' }
+                        ] as { id: ArenaCaretStyle; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            onArenaPrefsChange({ ...arenaPrefs, caretStyle: opt.id })
+                          }
+                          className={`py-1 px-1.5 rounded-md text-[11px] font-mono font-semibold cursor-pointer whitespace-nowrap ${
+                            arenaPrefs.caretStyle === opt.id
+                              ? 'bg-primary text-on-primary font-bold'
+                              : 'text-on-surface-variant hover:text-on-surface'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Focus Dimming & Key Guide Toggles */}
+                  <div className="flex flex-col gap-2 pt-1 border-t border-outline-variant/25">
+                    <label className="flex items-center justify-between gap-2 text-xs text-on-surface cursor-pointer select-none">
+                      <span>Focus Mode Dimming</span>
+                      <input
+                        type="checkbox"
+                        checked={arenaPrefs.focusDimming}
+                        onChange={(e) =>
+                          onArenaPrefsChange({ ...arenaPrefs, focusDimming: e.target.checked })
+                        }
+                        className="rounded border-outline-variant/50 bg-surface-container text-primary focus:ring-primary"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 text-xs text-on-surface cursor-pointer select-none">
+                      <span>Next-Key Deck Guide</span>
+                      <input
+                        type="checkbox"
+                        checked={arenaPrefs.keyGuide}
+                        onChange={(e) =>
+                          onArenaPrefsChange({ ...arenaPrefs, keyGuide: e.target.checked })
+                        }
+                        className="rounded border-outline-variant/50 bg-surface-container text-primary focus:ring-primary"
+                      />
+                    </label>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
           {/* Ghost Pacer Dropdown Trigger */}
           <div className="relative" onClick={(e) => e.stopPropagation()}>
             <motion.button
@@ -256,7 +438,10 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
               whileTap={{ scale: 0.96 }}
               aria-expanded={showPacerMenu}
               aria-label="Configure Ghost Pacer caret"
-              onClick={() => setShowPacerMenu((v) => !v)}
+              onClick={() => {
+                setShowPacerMenu((v) => !v);
+                setShowStyleMenu(false);
+              }}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 pacerSettings.mode !== 'off'
                   ? 'bg-amber-500/15 border-amber-500/50 text-amber-600 dark:text-amber-300'
@@ -468,12 +653,35 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
         </div>
       </div>
 
-      {/* Text Render Stream (Capped 3-Line Window) */}
+      {/* Inline Caps Lock Warning Banner */}
+      <AnimatePresence>
+        {isCapsLockOn && mode !== 'tester' && (
+          <motion.div
+            key="capslock-warning"
+            role="alert"
+            data-testid="capslock-warning"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: EASE_SMOOTH }}
+            className="mb-2 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/45 text-amber-600 dark:text-amber-300 flex items-center gap-2 text-xs font-mono font-semibold"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              warning
+            </span>
+            <span>Caps Lock is ON — press Caps Lock to avoid unintended uppercase mismatches.</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Text Render Stream (Capped 3-Line Window with dynamic font size) */}
       <div
         ref={viewportRef}
-        className={`relative w-full h-[148px] overflow-hidden select-none font-mono leading-[48px] tracking-wide ${
-          difficulty === 'code' ? 'text-[18px] sm:text-[22px]' : 'text-[22px] sm:text-[28px]'
-        }`}
+        style={{
+          height: `${typoSpec.viewportHeightPx}px`,
+          lineHeight: `${typoSpec.lineHeightPx}px`
+        }}
+        className={`relative w-full overflow-hidden select-none font-mono tracking-wide ${typoSpec.textClass}`}
       >
         {/* Ghost Pacer Secondary Caret */}
         <AnimatePresence>
@@ -490,7 +698,8 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
               }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.1, ease: 'linear' }}
-              className="absolute top-0 left-0 w-[2.5px] h-[34px] bg-amber-400 rounded-full pointer-events-none z-15"
+              style={{ height: `${typoSpec.caretHeightPx}px` }}
+              className="absolute top-0 left-0 w-[2.5px] bg-amber-400 rounded-full pointer-events-none z-15"
             >
               <span className="absolute -top-4 left-0 -translate-x-1/3 text-[9px] font-mono font-bold text-amber-500 dark:text-amber-300 whitespace-nowrap leading-none">
                 {pacerSettings.mode === 'pb' ? `PB ${activePacerWpm}` : `${activePacerWpm}`}
@@ -499,21 +708,37 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Floating Springy Framer Motion Caret */}
+        {/* Floating Springy Framer Motion Caret (Line / Block / Underline) */}
         <AnimatePresence>
           {mode !== 'tester' && (
             <motion.div
-              key="typing-caret"
+              key={`typing-caret-${arenaPrefs.caretStyle}`}
+              data-testid="typing-caret"
+              data-caret-style={arenaPrefs.caretStyle}
               aria-hidden="true"
               initial={{ opacity: 0, x: caretPos.left, y: caretPos.top }}
               animate={{
                 opacity: 1,
                 x: caretPos.left,
-                y: caretPos.top
+                y:
+                  arenaPrefs.caretStyle === 'underline'
+                    ? caretPos.top + typoSpec.caretHeightPx - 3
+                    : caretPos.top
               }}
               exit={{ opacity: 0 }}
               transition={SPRING_SNAPPY}
-              className="absolute top-0 left-0 w-[3px] h-[34px] bg-caret-glow rounded-full shadow-[0_0_12px_#22d3ee] pointer-events-none z-20"
+              style={
+                arenaPrefs.caretStyle === 'block'
+                  ? { width: `${caretPos.width}px`, height: `${typoSpec.caretHeightPx}px` }
+                  : arenaPrefs.caretStyle === 'underline'
+                    ? { width: `${caretPos.width}px`, height: '3px' }
+                    : { width: '3px', height: `${typoSpec.caretHeightPx}px` }
+              }
+              className={`absolute top-0 left-0 pointer-events-none z-20 ${
+                arenaPrefs.caretStyle === 'block'
+                  ? 'bg-caret-glow/30 border border-caret-glow rounded-[3px]'
+                  : 'bg-caret-glow rounded-full shadow-[0_0_12px_#22d3ee]'
+              }`}
             />
           )}
         </AnimatePresence>

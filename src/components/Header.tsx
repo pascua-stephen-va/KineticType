@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import React, { useState } from 'react';
-import { AppMode, Difficulty, SwitchProfile, UserProfile } from '../types';
+import { AppMode, Difficulty, SwitchProfile, TestFormat, UserProfile } from '../types';
 import { SWITCH_PROFILE_LABELS } from '../utils/audio';
 import { EASE_SMOOTH, SPRING_PILL } from '../utils/motion';
 import { AVATAR_COLOR_OPTIONS, getInitials, getRankTitleForLevel } from '../utils/profile';
@@ -8,6 +8,12 @@ import { AVATAR_COLOR_OPTIONS, getInitials, getRankTitleForLevel } from '../util
 interface HeaderProps {
   mode: AppMode;
   onModeChange: (mode: AppMode) => void;
+  testFormat: TestFormat;
+  onTestFormatChange: (format: TestFormat) => void;
+  wordCountTarget: number;
+  onWordCountTargetChange: (count: number) => void;
+  dailyStreakCount: number;
+  isFocusDimmed?: boolean;
   switchProfile: SwitchProfile;
   onCycleSwitchProfile: () => void;
   theme: 'dark' | 'light';
@@ -26,9 +32,22 @@ interface HeaderProps {
   onSignOut: () => void;
 }
 
+const TEST_FORMAT_OPTIONS: { id: TestFormat; label: string; icon: string }[] = [
+  { id: 'timed', label: 'Timed', icon: 'schedule' },
+  { id: 'words', label: 'Words', icon: 'format_list_numbered' },
+  { id: 'quote', label: 'Quote', icon: 'format_quote' },
+  { id: 'daily', label: 'Daily', icon: 'calendar_today' }
+];
+
 export const Header: React.FC<HeaderProps> = ({
   mode,
   onModeChange,
+  testFormat,
+  onTestFormatChange,
+  wordCountTarget,
+  onWordCountTargetChange,
+  dailyStreakCount,
+  isFocusDimmed = false,
   switchProfile,
   onCycleSwitchProfile,
   theme,
@@ -49,10 +68,11 @@ export const Header: React.FC<HeaderProps> = ({
   const [logoError, setLogoError] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
 
-  const testedPct = Math.round((testedCount / totalKeysCount) * 100);
+  const testedPct = totalKeysCount > 0 ? Math.round((testedCount / totalKeysCount) * 100) : 0;
   const rankTitle = getRankTitleForLevel(profile.level);
   const colorStyle =
     AVATAR_COLOR_OPTIONS.find((opt) => opt.id === profile.avatarColor) ?? AVATAR_COLOR_OPTIONS[0];
+  const isLoggedIn = Boolean(profile.isLoggedIn || profile.uid);
 
   const modeOptions: { id: AppMode; label: string; shortLabel: string; icon: string }[] = [
     { id: 'benchmark', label: 'Benchmark Test', shortLabel: 'Benchmark', icon: 'timer' },
@@ -63,13 +83,13 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <motion.header
       initial={{ opacity: 0, y: -12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: EASE_SMOOTH }}
-      className="sticky top-0 z-40 w-full bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.12)] dark:shadow-[0_1px_8px_rgba(0,0,0,0.28)] border-b border-outline-variant/25 print:hidden"
+      animate={{ opacity: isFocusDimmed ? 0.22 : 1, y: 0 }}
+      transition={{ duration: 0.22, ease: EASE_SMOOTH }}
+      className="sticky top-0 z-40 w-full bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.12)] dark:shadow-[0_1px_8px_rgba(0,0,0,0.28)] border-b border-outline-variant/25 print:hidden hover:!opacity-100"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col justify-between py-2 gap-2">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col justify-between py-1.5 gap-1.5">
         {/* Top Navigation Row */}
-        <div className="h-12 flex items-center justify-between gap-4">
+        <div className="h-11 flex items-center justify-between gap-4">
           {/* Brand Zone */}
           <motion.div
             whileHover={{ scale: 1.02 }}
@@ -184,7 +204,7 @@ export const Header: React.FC<HeaderProps> = ({
             </motion.button>
 
             {/* Interactive Optional Sign In / User Profile + Log Out Controls */}
-            {profile.isLoggedIn ? (
+            {isLoggedIn ? (
               <div className="flex items-center gap-1.5">
                 <motion.button
                   type="button"
@@ -292,130 +312,222 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </div>
 
-        {/* Sub-Header / Telemetry Status Bar — Single-row compact flow with Reset & Restart next to Response */}
-        <div className="min-h-10 py-1.5 flex flex-wrap lg:flex-nowrap items-center gap-2 bg-surface-container-low/80 px-3 rounded-xl backdrop-blur-md border border-outline-variant/25 overflow-x-auto no-scrollbar">
-          {/* Length & Difficulty Selectors */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="relative inline-flex items-center">
-              <span
-                className="material-symbols-outlined pointer-events-none absolute left-2.5 text-[15px] text-primary"
-                aria-hidden="true"
+        {/* Mode-Aware Compact Context Bar */}
+        <div
+          data-testid="header-context-bar"
+          className="min-h-9 py-1 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 bg-surface-container-low/80 px-3 rounded-xl backdrop-blur-md border border-outline-variant/25 overflow-x-auto no-scrollbar"
+        >
+          {mode === 'tester' ? (
+            /* Hardware Tester Context Controls */
+            <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 w-full">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div
+                  data-testid="hardware-tested-counter"
+                  className="flex items-center gap-1.5 bg-surface-container-high/80 px-2.5 py-1 rounded-md border border-outline-variant/30 text-xs font-mono tabular-nums whitespace-nowrap"
+                >
+                  <span className="text-on-surface-variant">Hardware Tested:</span>
+                  <motion.span
+                    key={testedCount}
+                    initial={{ scale: 1.15 }}
+                    animate={{ scale: 1 }}
+                    transition={{ duration: 0.16 }}
+                    className="font-bold text-secondary"
+                  >
+                    {testedCount} / {totalKeysCount}
+                  </motion.span>
+                  <span className="text-[10px] text-on-surface-variant">({testedPct}%)</span>
+                </div>
+
+                <div className="hidden sm:flex items-center gap-1.5 bg-surface-container-high/80 px-2.5 py-1 rounded-md border border-outline-variant/30 text-xs font-mono text-on-surface-variant tabular-nums whitespace-nowrap">
+                  <span className="material-symbols-outlined text-[13px] text-primary" aria-hidden="true">
+                    speed
+                  </span>
+                  <span>
+                    Response:{' '}
+                    <strong className="text-primary font-bold">
+                      {lastEventLatencyMs > 0 ? `${lastEventLatencyMs}ms` : '1ms'}
+                    </strong>
+                  </span>
+                  <span className="text-outline-variant">|</span>
+                  <span className="text-secondary font-semibold">
+                    {activeHeldCount > 0 ? `${activeHeldCount} Held (NKRO)` : 'NKRO Ready'}
+                  </span>
+                </div>
+              </div>
+
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={onResetTester}
+                title="Clear all tested key states"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-surface-container-high hover:bg-surface-container-highest text-primary border border-outline-variant/30 transition-colors text-xs font-sans font-semibold cursor-pointer whitespace-nowrap shrink-0"
               >
-                schedule
-              </span>
-              <select
-                aria-label="Select Test Length"
-                value={durationSec}
-                onChange={(e) => onDurationChange(Number(e.target.value))}
-                className="bg-surface-container-high text-on-surface border border-outline-variant/40 rounded-lg pl-9 pr-7 py-1 text-xs font-mono cursor-pointer focus:outline-none focus:border-primary appearance-none transition-colors hover:border-primary/50"
-              >
-                <option value={30}>30s</option>
-                <option value={60}>1 min</option>
-                <option value={120}>2 mins</option>
-                <option value={180}>3 mins</option>
-                <option value={300}>5 mins</option>
-                <option value={600}>10 mins</option>
-              </select>
-              <span
-                className="material-symbols-outlined pointer-events-none absolute right-2 text-[14px] text-on-surface-variant"
-                aria-hidden="true"
-              >
-                expand_more
-              </span>
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  refresh
+                </span>
+                <span>Reset Tester</span>
+              </motion.button>
             </div>
+          ) : (
+            /* Benchmark & Blind Typing Context Controls */
+            <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 w-full">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {/* Test Format Segmented Control: Timed | Words | Quote | Daily */}
+                <div
+                  role="group"
+                  aria-label="Test format"
+                  className="flex items-center bg-surface-container-high p-0.5 rounded-lg border border-outline-variant/35"
+                >
+                  {TEST_FORMAT_OPTIONS.map((fmt) => {
+                    const isActive = testFormat === fmt.id;
+                    return (
+                      <button
+                        key={fmt.id}
+                        type="button"
+                        onClick={() => onTestFormatChange(fmt.id)}
+                        className={`relative px-2.5 py-1 rounded-md text-xs font-mono font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                          isActive
+                            ? 'text-on-primary font-bold'
+                            : 'text-on-surface-variant hover:text-on-surface'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="test-format-pill"
+                            transition={SPRING_PILL}
+                            className="absolute inset-0 rounded-md bg-primary shadow-xs"
+                          />
+                        )}
+                        <span
+                          className="relative z-10 material-symbols-outlined text-[13px]"
+                          aria-hidden="true"
+                        >
+                          {fmt.icon}
+                        </span>
+                        <span className="relative z-10">{fmt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-            <div className="relative inline-flex items-center">
-              <span
-                className="material-symbols-outlined pointer-events-none absolute left-2.5 text-[15px] text-primary"
-                aria-hidden="true"
-              >
-                tune
-              </span>
-              <select
-                aria-label="Select Test Difficulty"
-                value={difficulty}
-                onChange={(e) => onDifficultyChange(e.target.value as Difficulty)}
-                className="bg-surface-container-high text-on-surface border border-outline-variant/40 rounded-lg pl-9 pr-7 py-1 text-xs font-mono cursor-pointer focus:outline-none focus:border-primary appearance-none transition-colors hover:border-primary/50"
-              >
-                <option value="easy">Easy (Top 200)</option>
-                <option value="medium">Medium (Standard)</option>
-                <option value="hard">Hard (Advanced Prose)</option>
-                <option value="extreme">Extreme (Symbols &amp; Numbers)</option>
-                <option value="code">Code Mode (TS/PY/JSON/SH)</option>
-                <option value="custom">Custom Passage</option>
-              </select>
-              <span
-                className="material-symbols-outlined pointer-events-none absolute right-2 text-[14px] text-on-surface-variant"
-                aria-hidden="true"
-              >
-                expand_more
-              </span>
+                {/* Timed Length OR Word Count Selector */}
+                {testFormat === 'timed' && (
+                  <div className="relative inline-flex items-center">
+                    <span
+                      className="material-symbols-outlined pointer-events-none absolute left-2.5 text-[15px] text-primary"
+                      aria-hidden="true"
+                    >
+                      schedule
+                    </span>
+                    <select
+                      aria-label="Select Test Length"
+                      value={durationSec}
+                      onChange={(e) => onDurationChange(Number(e.target.value))}
+                      className="bg-surface-container-high text-on-surface border border-outline-variant/40 rounded-lg pl-8 pr-7 py-1 text-xs font-mono cursor-pointer focus:outline-none focus:border-primary appearance-none transition-colors hover:border-primary/50"
+                    >
+                      <option value={30}>30s</option>
+                      <option value={60}>1 min</option>
+                      <option value={120}>2 mins</option>
+                      <option value={180}>3 mins</option>
+                      <option value={300}>5 mins</option>
+                      <option value={600}>10 mins</option>
+                    </select>
+                    <span
+                      className="material-symbols-outlined pointer-events-none absolute right-2 text-[14px] text-on-surface-variant"
+                      aria-hidden="true"
+                    >
+                      expand_more
+                    </span>
+                  </div>
+                )}
+
+                {testFormat === 'words' && (
+                  <div
+                    role="group"
+                    aria-label="Word count target"
+                    className="flex items-center bg-surface-container-high p-0.5 rounded-lg border border-outline-variant/35"
+                  >
+                    {[25, 50, 100].map((count) => {
+                      const active = wordCountTarget === count;
+                      return (
+                        <button
+                          key={count}
+                          type="button"
+                          onClick={() => onWordCountTargetChange(count)}
+                          className={`px-2 py-0.5 rounded-md text-xs font-mono font-semibold cursor-pointer tabular-nums whitespace-nowrap transition-colors ${
+                            active
+                              ? 'bg-secondary text-on-secondary font-bold'
+                              : 'text-on-surface-variant hover:text-on-surface'
+                          }`}
+                        >
+                          {count}w
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Difficulty Selector */}
+                {testFormat !== 'daily' && (
+                  <div className="relative inline-flex items-center">
+                    <span
+                      className="material-symbols-outlined pointer-events-none absolute left-2.5 text-[15px] text-primary"
+                      aria-hidden="true"
+                    >
+                      tune
+                    </span>
+                    <select
+                      aria-label="Select Test Difficulty"
+                      value={difficulty}
+                      onChange={(e) => onDifficultyChange(e.target.value as Difficulty)}
+                      className="bg-surface-container-high text-on-surface border border-outline-variant/40 rounded-lg pl-8 pr-7 py-1 text-xs font-mono cursor-pointer focus:outline-none focus:border-primary appearance-none transition-colors hover:border-primary/50"
+                    >
+                      <option value="easy">Easy (Top 200)</option>
+                      <option value="medium">Medium (Standard)</option>
+                      <option value="hard">Hard (Advanced Prose)</option>
+                      <option value="extreme">Extreme (Symbols &amp; Numbers)</option>
+                      <option value="code">Code Mode (TS/PY/JSON/SH)</option>
+                      <option value="custom">Custom Passage</option>
+                    </select>
+                    <span
+                      className="material-symbols-outlined pointer-events-none absolute right-2 text-[14px] text-on-surface-variant"
+                      aria-hidden="true"
+                    >
+                      expand_more
+                    </span>
+                  </div>
+                )}
+
+                {testFormat === 'daily' && (
+                  <span className="font-mono text-xs text-amber-500 dark:text-amber-300 font-semibold whitespace-nowrap tabular-nums">
+                    Today&apos;s Global Seed · {dailyStreakCount > 0 ? `${dailyStreakCount}d Streak` : 'Start Streak'}
+                  </span>
+                )}
+              </div>
+
+              <div className="hidden lg:flex items-center gap-3 font-mono text-xs text-on-surface-variant whitespace-nowrap shrink-0">
+                {dailyStreakCount > 0 && testFormat !== 'daily' && (
+                  <span className="text-amber-500 dark:text-amber-300 font-semibold tabular-nums">
+                    Streak: {dailyStreakCount}d
+                  </span>
+                )}
+                <div className="flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">
+                    restart_alt
+                  </span>
+                  <span>Restart:</span>
+                  <kbd className="px-1.5 py-0.5 bg-surface-container-highest rounded text-on-surface font-bold text-[10px]">
+                    Tab
+                  </kbd>
+                  <span>+</span>
+                  <kbd className="px-1.5 py-0.5 bg-surface-container-highest rounded text-on-surface font-bold text-[10px]">
+                    Enter
+                  </kbd>
+                </div>
+              </div>
             </div>
-          </div>
-
-          <span className="hidden lg:inline-block h-4 w-px bg-outline-variant/35 shrink-0" aria-hidden="true" />
-
-          {/* Hardware Tested + Response + Reset Tester + Restart: Tab + Enter inline */}
-          <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
-            <div className="flex items-center gap-1.5 bg-surface-container-high/80 px-2.5 py-1 rounded-md border border-outline-variant/30 text-xs font-mono tabular-nums whitespace-nowrap">
-              <span className="text-on-surface-variant">Hardware Tested:</span>
-              <motion.span
-                key={testedCount}
-                initial={{ scale: 1.15 }}
-                animate={{ scale: 1 }}
-                transition={{ duration: 0.16 }}
-                className="font-bold text-secondary"
-              >
-                {testedCount} / {totalKeysCount}
-              </motion.span>
-              <span className="text-[10px] text-on-surface-variant">({testedPct}%)</span>
-            </div>
-
-            <div className="hidden md:flex items-center gap-1.5 bg-surface-container-high/80 px-2.5 py-1 rounded-md border border-outline-variant/30 text-xs font-mono text-on-surface-variant tabular-nums whitespace-nowrap">
-              <span className="material-symbols-outlined text-[13px] text-primary" aria-hidden="true">
-                speed
-              </span>
-              <span>
-                Response:{' '}
-                <strong className="text-primary font-bold">
-                  {lastEventLatencyMs > 0 ? `${lastEventLatencyMs}ms` : '1ms'}
-                </strong>
-              </span>
-              <span className="text-outline-variant">|</span>
-              <span className="text-secondary font-semibold">
-                {activeHeldCount > 0 ? `${activeHeldCount} Held (NKRO)` : 'NKRO Ready'}
-              </span>
-            </div>
-
-            {/* Reset Tester + Restart: Tab + Enter directly next to Response */}
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.94 }}
-              onClick={onResetTester}
-              title="Clear all tested key states"
-              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-surface-container-high hover:bg-surface-container-highest text-primary border border-outline-variant/30 transition-colors text-xs font-sans font-semibold cursor-pointer whitespace-nowrap"
-            >
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                refresh
-              </span>
-              <span>Reset Tester</span>
-            </motion.button>
-
-            <div className="hidden xl:flex items-center gap-1 font-mono text-xs text-on-surface-variant whitespace-nowrap pl-1">
-              <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">
-                restart_alt
-              </span>
-              <span>Restart:</span>
-              <kbd className="px-1.5 py-0.5 bg-surface-container-highest rounded text-on-surface font-bold text-[10px]">
-                Tab
-              </kbd>
-              <span>+</span>
-              <kbd className="px-1.5 py-0.5 bg-surface-container-highest rounded text-on-surface font-bold text-[10px]">
-                Enter
-              </kbd>
-            </div>
-          </div>
+          )}
         </div>
       </div>
     </motion.header>

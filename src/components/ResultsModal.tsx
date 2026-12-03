@@ -13,6 +13,7 @@ import {
   SPRING_PILL,
   tabPanelVariants
 } from '../utils/motion';
+import { copyOrDownloadResultCard } from '../utils/resultCard';
 import { LeaderboardHistoryView } from './LeaderboardHistoryView';
 
 type ResultsTab = 'diagnostics' | 'history';
@@ -30,6 +31,8 @@ interface ResultsModalProps {
   onClearUserHistory: () => void;
   onClose: () => void;
   onPrintCertificate: () => void;
+  onRetrySamePassage?: () => void;
+  onPracticeWeakKeys?: () => void;
   onRestart: () => void;
 }
 
@@ -62,14 +65,17 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   onClearUserHistory,
   onClose,
   onPrintCertificate,
+  onRetrySamePassage,
+  onPracticeWeakKeys,
   onRestart
 }) => {
   const [activeTab, setActiveTab] = useState<ResultsTab>(initialTab);
-  const [copied, setCopied] = useState(false);
+  const [cardStatus, setCardStatus] = useState<'idle' | 'copied' | 'downloaded'>('idle');
 
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      setCardStatus('idle');
     }
   }, [isOpen, initialTab]);
 
@@ -102,16 +108,11 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
     const linePath = coords.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x},${pt.y}`).join(' ');
     const fillPoints = `${coords.map((pt) => `${pt.x},${pt.y}`).join(' ')} 400,100 0,100`;
 
-    const handleShare = async () => {
-      const shareText = `KineticType Benchmark: ${activeResult.wpm} WPM · ${activeResult.accuracy}% accuracy · ${activeResult.cpm} CPM (${activeResult.difficulty} · ${activeResult.durationSec}s)`;
-      try {
-        if (navigator.clipboard) {
-          await navigator.clipboard.writeText(shareText);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2500);
-        }
-      } catch {
-        // Clipboard blocked silently
+    const handleCopyResultCard = async () => {
+      const outcome = await copyOrDownloadResultCard(activeResult, userName);
+      if (outcome === 'copied' || outcome === 'downloaded') {
+        setCardStatus(outcome);
+        setTimeout(() => setCardStatus('idle'), 2600);
       }
     };
 
@@ -450,6 +451,56 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {/* Mistake Replay: Mistyped Words & Confused Character Pairs */}
+                {((activeResult.confusedPairs && activeResult.confusedPairs.length > 0) ||
+                  (activeResult.mistypedWords && activeResult.mistypedWords.length > 0)) && (
+                  <div
+                    data-testid="mistake-breakdown-card"
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-surface-container p-4 rounded-xl border border-outline-variant/20"
+                  >
+                    <div className="flex flex-col gap-2">
+                      <span className="font-mono text-[11px] text-on-surface-variant uppercase tracking-wider">
+                        Confused Key Pairs
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+                        {(activeResult.confusedPairs ?? []).map((pair, idx) => (
+                          <span
+                            key={`${pair.expected}-${pair.actual}-${idx}`}
+                            className="px-2.5 py-1 rounded-md bg-surface-container-high border border-outline-variant/30 text-on-surface tabular-nums"
+                          >
+                            <span className="text-on-surface-variant">typed</span>{' '}
+                            <strong className="text-error-crimson">
+                              {pair.actual === ' ' ? 'SPC' : pair.actual}
+                            </strong>{' '}
+                            <span className="text-on-surface-variant">for</span>{' '}
+                            <strong className="text-primary">
+                              {pair.expected === ' ' ? 'SPC' : pair.expected}
+                            </strong>{' '}
+                            <span className="text-on-surface-variant">×{pair.count}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <span className="font-mono text-[11px] text-on-surface-variant uppercase tracking-wider">
+                        Mistyped Words
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+                        {(activeResult.mistypedWords ?? []).map((item) => (
+                          <span
+                            key={item.word}
+                            className="px-2.5 py-1 rounded-md bg-error-crimson/10 border border-error-crimson/30 text-on-surface tabular-nums"
+                          >
+                            {item.word}{' '}
+                            <span className="text-error-crimson font-bold">({item.errors})</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </motion.div>
             ) : (
               <motion.div
@@ -482,12 +533,31 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.96 }}
                 onClick={onPrintCertificate}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-lg hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-lg hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                   workspace_premium
                 </span>
-                <span>Print Official Certificate</span>
+                <span>Print Certificate</span>
+              </motion.button>
+
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.96 }}
+                onClick={() => void handleCopyResultCard()}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  {cardStatus === 'idle' ? 'image' : 'check'}
+                </span>
+                <span>
+                  {cardStatus === 'copied'
+                    ? 'Copied PNG Card!'
+                    : cardStatus === 'downloaded'
+                      ? 'Saved PNG Card!'
+                      : 'Copy Result Card'}
+                </span>
               </motion.button>
 
               <motion.button
@@ -495,40 +565,59 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.96 }}
                 onClick={handleDownloadCurrentCsv}
-                className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                   download
                 </span>
-                <span>Download Record</span>
+                <span>CSV</span>
               </motion.button>
+
+              {onPracticeWeakKeys && (
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={onPracticeWeakKeys}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-primary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    fitness_center
+                  </span>
+                  <span>Practice Weak Keys</span>
+                </motion.button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onRetrySamePassage && (
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={onRetrySamePassage}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface border border-outline-variant/40 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    restart_alt
+                  </span>
+                  <span>Retry Same Passage</span>
+                </motion.button>
+              )}
 
               <motion.button
                 type="button"
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.96 }}
-                onClick={handleShare}
-                className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                onClick={onRestart}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-secondary text-on-secondary text-xs font-bold shadow-md hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  {copied ? 'check' : 'share'}
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  shuffle
                 </span>
-                <span>{copied ? 'Copied Score!' : 'Share Score'}</span>
+                <span>Next Random Test</span>
               </motion.button>
             </div>
-
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.96 }}
-              onClick={onRestart}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-secondary text-on-secondary text-xs font-bold shadow-md hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                replay
-              </span>
-              <span>Try Again (Tab + Enter)</span>
-            </motion.button>
           </div>
         </motion.div>
       </motion.div>

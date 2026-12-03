@@ -1,10 +1,12 @@
 import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
 import {
   Auth,
+  browserLocalPersistence,
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -56,6 +58,7 @@ export const isFirebaseConfigured = Boolean(
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
+let persistenceConfigured = false;
 
 function ensureFirebase(): { app: FirebaseApp; auth: Auth; db: Firestore } | null {
   if (!isFirebaseConfigured) return null;
@@ -64,7 +67,16 @@ function ensureFirebase(): { app: FirebaseApp; auth: Auth; db: Firestore } | nul
     authInstance = getAuth(appInstance);
     dbInstance = getFirestore(appInstance);
   }
+  if (authInstance && !persistenceConfigured) {
+    persistenceConfigured = true;
+    void setPersistence(authInstance, browserLocalPersistence).catch(() => undefined);
+  }
   return { app: appInstance, auth: authInstance!, db: dbInstance! };
+}
+
+export function getCurrentFirebaseUser(): User | null {
+  const fb = ensureFirebase();
+  return fb?.auth.currentUser ?? null;
 }
 
 export function resolveProviderKind(user: User): AuthProviderKind {
@@ -106,6 +118,7 @@ export function formatFirebaseAuthError(error: unknown): string {
 export async function signInWithGoogle(): Promise<User> {
   const fb = ensureFirebase();
   if (!fb) throw new Error('Firebase is not configured yet. Add VITE_FIREBASE_* env vars first.');
+  await setPersistence(fb.auth, browserLocalPersistence).catch(() => undefined);
   const provider = new GoogleAuthProvider();
   const result = await signInWithPopup(fb.auth, provider);
   return result.user;
@@ -114,6 +127,7 @@ export async function signInWithGoogle(): Promise<User> {
 export async function signInWithEmail(email: string, password: string): Promise<User> {
   const fb = ensureFirebase();
   if (!fb) throw new Error('Firebase is not configured yet. Add VITE_FIREBASE_* env vars first.');
+  await setPersistence(fb.auth, browserLocalPersistence).catch(() => undefined);
   const result = await signInWithEmailAndPassword(fb.auth, email.trim(), password);
   return result.user;
 }
@@ -125,6 +139,7 @@ export async function signUpWithEmail(
 ): Promise<User> {
   const fb = ensureFirebase();
   if (!fb) throw new Error('Firebase is not configured yet. Add VITE_FIREBASE_* env vars first.');
+  await setPersistence(fb.auth, browserLocalPersistence).catch(() => undefined);
   const result = await createUserWithEmailAndPassword(fb.auth, email.trim(), password);
   if (displayName.trim()) {
     await updateProfile(result.user, { displayName: displayName.trim() });

@@ -1,16 +1,25 @@
+import { User } from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   formatFirebaseAuthError,
+  getCurrentFirebaseUser,
   isFirebaseConfigured,
   signInWithEmail,
   signInWithGoogle,
   signOutFirebase,
   signUpWithEmail
 } from '../services/firebase';
-import { HistoryRecord, KineticTypeBackupBundle, PersistentKeyStat, UserProfile } from '../types';
+import {
+  DailyStreakState,
+  HistoryRecord,
+  KineticTypeBackupBundle,
+  PersistentKeyStat,
+  UserProfile
+} from '../types';
 import { parseBackupBundle } from '../utils/backup';
 import { EASE_SMOOTH, modalBackdropVariants, modalPanelVariants, SPRING_PILL } from '../utils/motion';
+import { getActiveDailyStreakCount } from '../utils/streak';
 import {
   AVATAR_COLOR_OPTIONS,
   createFreshLevelOneProfile,
@@ -28,7 +37,9 @@ interface ProfileModalProps {
   historyRecords: HistoryRecord[];
   keyStats: Record<string, PersistentKeyStat>;
   cloudSyncStatus: string | null;
+  dailyStreak?: DailyStreakState;
   onSaveProfile: (nextProfile: UserProfile) => void;
+  onAuthSuccess?: (user: User) => void;
   onExportBackup: () => void;
   onImportBackup: (bundle: KineticTypeBackupBundle, strategy: 'merge' | 'replace') => void;
   onTriggerCloudSync: () => Promise<void>;
@@ -41,7 +52,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   historyRecords,
   keyStats,
   cloudSyncStatus,
+  dailyStreak,
   onSaveProfile,
+  onAuthSuccess,
   onExportBackup,
   onImportBackup,
   onTriggerCloudSync,
@@ -68,25 +81,54 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   // Backup import state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const wasOpenRef = useRef<boolean>(false);
   const [importStrategy, setImportStrategy] = useState<'merge' | 'replace'>('merge');
   const [statusFeedback, setStatusFeedback] = useState<{
     kind: 'success' | 'error' | 'info';
     text: string;
   } | null>(null);
 
+  const liveFirebaseUser = isOpen ? getCurrentFirebaseUser() : null;
+  const isEffectivelyLoggedIn = Boolean(
+    profile.isLoggedIn || profile.uid || liveFirebaseUser
+  );
+  const isCloudAuthenticated = Boolean(profile.uid || liveFirebaseUser);
+  const displayAccountName =
+    (profile.isLoggedIn ? profile.name : '') ||
+    liveFirebaseUser?.displayName ||
+    liveFirebaseUser?.email?.split('@')[0] ||
+    profile.name;
+  const displayAccountEmail = profile.email || liveFirebaseUser?.email || '';
+  const activeStreakCount = dailyStreak ? getActiveDailyStreakCount(dailyStreak) : 0;
+
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setActiveTab('cloud');
       setShowLinkCloudForm(false);
-      setName(profile.isLoggedIn ? profile.name : '');
-      setEmail(profile.email);
+      setName(isEffectivelyLoggedIn ? displayAccountName : '');
+      setEmail(displayAccountEmail);
       setAvatarColor(profile.avatarColor || 'cyan');
       setCompeteOnLeaderboard(Boolean(profile.competeOnLeaderboard));
       setStartAtLevelOne(false);
       setAuthPassword('');
       setStatusFeedback(null);
+      if (liveFirebaseUser && (!profile.isLoggedIn || !profile.uid) && onAuthSuccess) {
+        onAuthSuccess(liveFirebaseUser);
+      }
     }
-  }, [isOpen, profile]);
+    wasOpenRef.current = isOpen;
+  }, [
+    displayAccountEmail,
+    displayAccountName,
+    isEffectivelyLoggedIn,
+    isOpen,
+    liveFirebaseUser,
+    onAuthSuccess,
+    profile.avatarColor,
+    profile.competeOnLeaderboard,
+    profile.isLoggedIn,
+    profile.uid
+  ]);
 
   const handleSaveDetails = (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,12 +177,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setAuthBusy(true);
     setStatusFeedback(null);
     try {
-      await signInWithGoogle();
+      const signedInUser = await signInWithGoogle();
+      onAuthSuccess?.(signedInUser);
       setStatusFeedback({
         kind: 'success',
         text: 'Signed in with Google. Syncing your cloud progress...'
       });
-      setTimeout(() => onClose(), 700);
+      setTimeout(() => onClose(), 650);
     } catch (err) {
       setStatusFeedback({ kind: 'error', text: formatFirebaseAuthError(err) });
     } finally {
@@ -175,11 +218,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setAuthBusy(true);
     setStatusFeedback(null);
     try {
-      if (emailAuthMode === 'signup') {
-        await signUpWithEmail(authName.trim(), authEmail.trim(), authPassword);
-      } else {
-        await signInWithEmail(authEmail.trim(), authPassword);
-      }
+      const signedInUser =
+        emailAuthMode === 'signup'
+          ? await signUpWithEmail(authName.trim(), authEmail.trim(), authPassword)
+          : await signInWithEmail(authEmail.trim(), authPassword);
+      onAuthSuccess?.(signedInUser);
       setStatusFeedback({
         kind: 'success',
         text:
@@ -187,7 +230,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             ? 'Account created and synced to cloud.'
             : 'Signed in! Loading your cloud profile...'
       });
-      setTimeout(() => onClose(), 700);
+      setTimeout(() => onClose(), 650);
     } catch (err) {
       setStatusFeedback({ kind: 'error', text: formatFirebaseAuthError(err) });
     } finally {
@@ -196,7 +239,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   };
 
   const handleSignOut = async () => {
-    if (profile.uid && isFirebaseConfigured) {
+    if ((profile.uid || liveFirebaseUser) && isFirebaseConfigured) {
       await signOutFirebase().catch(() => undefined);
     }
     onSaveProfile(DEFAULT_GUEST_PROFILE);
@@ -261,9 +304,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <span className="font-mono text-xs uppercase tracking-widest text-primary font-semibold">
-                  {profile.uid
+                  {isCloudAuthenticated
                     ? `Cloud Account · ${profile.authProvider ?? 'Firebase'}`
-                    : profile.isLoggedIn
+                    : isEffectivelyLoggedIn
                       ? 'Local Profile'
                       : 'Guest Session'}
                 </span>
@@ -291,18 +334,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {/* Active Profile Summary */}
             <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface-container border border-outline-variant/25">
               <div className="flex items-center gap-3 min-w-0">
-                {profile.isLoggedIn && profile.photoURL ? (
+                {isEffectivelyLoggedIn && (profile.photoURL || liveFirebaseUser?.photoURL) ? (
                   <img
-                    src={profile.photoURL}
-                    alt={profile.name}
+                    src={profile.photoURL || liveFirebaseUser?.photoURL || ''}
+                    alt={displayAccountName}
                     referrerPolicy="no-referrer"
                     className="w-11 h-11 rounded-full object-cover shrink-0 border border-outline-variant/40"
                   />
-                ) : profile.isLoggedIn ? (
+                ) : isEffectivelyLoggedIn ? (
                   <div
                     className={`w-11 h-11 rounded-full flex items-center justify-center font-mono font-bold text-sm border shrink-0 ${selectedColor.bg} ${selectedColor.text} ${selectedColor.ring}`}
                   >
-                    {getInitials(name || profile.name)}
+                    {getInitials(name || displayAccountName)}
                   </div>
                 ) : (
                   <div className="w-11 h-11 rounded-full flex items-center justify-center bg-surface-container-high border border-outline-variant/40 text-primary shrink-0">
@@ -313,13 +356,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 )}
                 <div className="min-w-0">
                   <div className="font-sans font-bold text-sm text-on-surface truncate">
-                    {profile.isLoggedIn ? profile.name : 'Guest Session (Sign In Optional)'}
+                    {isEffectivelyLoggedIn ? displayAccountName : 'Guest Session (Sign In Optional)'}
                   </div>
                   <div className="font-mono text-xs text-secondary tabular-nums">
-                    {profile.isLoggedIn
+                    {isEffectivelyLoggedIn
                       ? `Lvl ${profile.level} ${getRankTitleForLevel(profile.level)} · ${profile.xp}/${nextLevelXp} XP`
                       : `Lvl ${profile.level} ${getRankTitleForLevel(profile.level)} · Saved locally in this browser`}
                   </div>
+                  {dailyStreak && (activeStreakCount > 0 || dailyStreak.bestStreak > 0) && (
+                    <div className="font-mono text-[11px] text-amber-500 dark:text-amber-300 mt-0.5 tabular-nums">
+                      Daily Streak: {activeStreakCount}d active · Best {dailyStreak.bestStreak}d
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="w-28 shrink-0">
@@ -415,7 +463,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </div>
                 )}
 
-                {profile.isLoggedIn && (
+                {isEffectivelyLoggedIn && (
                   <div
                     data-testid="logged-in-status-card"
                     className="p-4 rounded-xl bg-secondary/10 border border-secondary/40 flex flex-col gap-3"
@@ -430,22 +478,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         </span>
                         <div className="min-w-0">
                           <div className="text-xs font-mono uppercase tracking-wider text-secondary font-bold">
-                            {profile.uid
+                            {isCloudAuthenticated
                               ? `Logged In · Cloud Sync Active (${profile.authProvider ?? 'Firebase'})`
                               : 'Logged In · Local Profile Active'}
                           </div>
                           <div className="text-sm font-semibold text-on-surface mt-0.5 truncate">
-                            {profile.name}
+                            {displayAccountName}
                           </div>
                           <div className="text-xs text-on-surface-variant mt-0.5 truncate">
-                            {profile.email || 'Local browser session'}
-                            {profile.uid && cloudSyncStatus ? ` · ${cloudSyncStatus}` : ''}
+                            {displayAccountEmail || 'Local browser session'}
+                            {isCloudAuthenticated && cloudSyncStatus ? ` · ${cloudSyncStatus}` : ''}
                           </div>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {profile.uid && (
+                        {isCloudAuthenticated && (
                           <button
                             type="button"
                             onClick={() => void onTriggerCloudSync()}
@@ -469,7 +517,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       </div>
                     </div>
 
-                    {!profile.uid && (
+                    {!isCloudAuthenticated && isFirebaseConfigured && (
                       <div className="pt-2 border-t border-outline-variant/25 flex items-center justify-between gap-2 text-xs text-on-surface-variant">
                         <span>Want to sync progress across devices with Firebase Cloud?</span>
                         <button
@@ -484,7 +532,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </div>
                 )}
 
-                {(!profile.isLoggedIn || (!profile.uid && showLinkCloudForm)) && (
+                {(!isEffectivelyLoggedIn || (!isCloudAuthenticated && showLinkCloudForm)) && (
                   <>
                     {/* Social Provider: Google */}
                     <motion.button

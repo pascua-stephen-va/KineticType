@@ -1,6 +1,7 @@
 import { motion } from 'motion/react';
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardLayoutPreset,
   KeyboardOverlayMode,
   OSLayout,
   PersistentKeyStat,
@@ -13,6 +14,7 @@ import {
   getLatencyTier,
   summarizeHeatmapHotspots
 } from '../utils/heatmap';
+import { KEYBOARD_PRESET_ORDER, KEYBOARD_PRESETS } from '../utils/keyboardLayout';
 import { EASE_SMOOTH, SPRING_KEYCAP, SPRING_PILL } from '../utils/motion';
 
 export const TOTAL_KEYS_COUNT = 109;
@@ -20,8 +22,16 @@ export const TOTAL_KEYS_COUNT = 109;
 interface KeyboardTesterProps {
   osLayout: OSLayout;
   onOSLayoutChange: (os: OSLayout) => void;
+  layoutPreset: KeyboardLayoutPreset;
+  onLayoutPresetChange: (preset: KeyboardLayoutPreset) => void;
   pressedCodes: Set<string>;
   testedCodes: Set<string>;
+  nextGuideCodes?: string[];
+  showKeyGuide?: boolean;
+  onToggleKeyGuide?: () => void;
+  isCollapsed?: boolean;
+  canCollapse?: boolean;
+  onToggleCollapse?: () => void;
   errorFlashCode: string | null;
   lastPressedKey: string;
   lastPressedCode: string;
@@ -29,6 +39,7 @@ interface KeyboardTesterProps {
   pollingDiagnostics: PollingDiagnostics;
   onClearMatrix: () => void;
   onClearHeatmap: () => void;
+  onPracticeWeakKeys?: () => void;
   onVirtualKeyClick: (code: string, label: string) => void;
 }
 
@@ -44,8 +55,16 @@ const WinLogoIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.
 export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
   osLayout,
   onOSLayoutChange,
+  layoutPreset,
+  onLayoutPresetChange,
   pressedCodes,
   testedCodes,
+  nextGuideCodes = [],
+  showKeyGuide = false,
+  onToggleKeyGuide,
+  isCollapsed = false,
+  canCollapse = false,
+  onToggleCollapse,
   errorFlashCode,
   lastPressedKey,
   lastPressedCode,
@@ -53,10 +72,17 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
   pollingDiagnostics,
   onClearMatrix,
   onClearHeatmap,
+  onPracticeWeakKeys,
   onVirtualKeyClick
 }) => {
   const [overlayMode, setOverlayMode] = useState<KeyboardOverlayMode>('hardware');
   const [inspectedCode, setInspectedCode] = useState<string | null>(null);
+
+  const presetMeta = KEYBOARD_PRESETS[layoutPreset];
+  const nextGuideSet = useMemo(
+    () => new Set(showKeyGuide ? nextGuideCodes : []),
+    [showKeyGuide, nextGuideCodes]
+  );
 
   const heatmapSummary = useMemo(() => summarizeHeatmapHotspots(keyStats), [keyStats]);
   const inspectedStat = inspectedCode ? keyStats[inspectedCode] : undefined;
@@ -65,6 +91,7 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
     const isPressed = pressedCodes.has(code);
     const isTested = testedCodes.has(code);
     const isError = errorFlashCode === code;
+    const isNextGuide = nextGuideSet.has(code);
     const hasChatter = (pollingDiagnostics.chatterCountByCode[code] ?? 0) > 0;
 
     let overlayClass = '';
@@ -88,6 +115,7 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
       'keycap',
       baseClass,
       overlayClass,
+      isNextGuide ? 'key-next-guide' : '',
       isPressed ? 'pressed' : '',
       isError ? 'key-error' : ''
     ]
@@ -203,8 +231,56 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
       </>
     );
 
-  const allKeysVerified = testedCodes.size >= TOTAL_KEYS_COUNT;
+  const allKeysVerified = testedCodes.size >= presetMeta.keyCount;
   const totalChatterEvents = pollingDiagnostics.chatterEvents.length;
+
+  if (isCollapsed && canCollapse) {
+    return (
+      <section
+        aria-label="Collapsed keyboard deck"
+        className="bg-surface-container-low/80 backdrop-blur-xl px-4 py-2.5 rounded-xl border border-outline-variant/25 flex flex-wrap items-center justify-between gap-2 select-none"
+      >
+        <div className="flex items-center gap-2 font-mono text-xs text-on-surface-variant">
+          <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">
+            keyboard
+          </span>
+          <span>
+            Keyboard Deck Hidden · {presetMeta.label}
+          </span>
+          {totalChatterEvents > 0 && (
+            <span className="text-amber-500 dark:text-amber-300 font-bold">
+              · {totalChatterEvents} switch bounce detected
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {onPracticeWeakKeys && heatmapSummary.trackedKeys > 0 && (
+            <button
+              type="button"
+              onClick={onPracticeWeakKeys}
+              className="px-2.5 py-1 rounded-md bg-surface-container-high hover:bg-surface-container-highest text-secondary text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                fitness_center
+              </span>
+              <span>Practice Weak Keys</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label="Show Keyboard Deck"
+            className="px-3 py-1 rounded-md bg-surface-container-high hover:bg-surface-container-highest text-primary text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+              expand_more
+            </span>
+            <span>Show Keyboard</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <motion.section
@@ -212,16 +288,16 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, delay: 0.12, ease: EASE_SMOOTH }}
       aria-label="Keyboard tester"
-      className="bg-surface-container-low/90 backdrop-blur-2xl p-4 sm:p-6 rounded-xl shadow-xl flex flex-col gap-3 select-none border border-outline-variant/30"
+      className="bg-surface-container-low/90 backdrop-blur-2xl p-4 sm:p-5 rounded-xl shadow-xl flex flex-col gap-3 select-none border border-outline-variant/30"
     >
-      {/* Header Bar with Live Diagnostics, Overlay Mode, OS Toggle & Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-outline-variant/30">
-        <div className="flex flex-wrap items-center gap-3">
+      {/* Header Bar with Live Diagnostics, Overlay Mode, Preset, OS Toggle & Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-outline-variant/30">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-1.5 font-mono text-xs text-on-surface">
             <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
               keyboard_command_key
             </span>
-            <h2 className="font-bold text-xs sm:text-sm">Keyboard Tester</h2>
+            <h2 className="font-bold text-xs sm:text-sm">Keyboard Deck</h2>
           </div>
 
           {/* Overlay Switcher: Hardware Test | Accuracy Heatmap | Latency Heatmap */}
@@ -232,9 +308,9 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
           >
             {(
               [
-                { id: 'hardware', label: 'Hardware Test' },
-                { id: 'accuracy', label: 'Accuracy Heatmap' },
-                { id: 'latency', label: 'Latency Heatmap' }
+                { id: 'hardware', label: 'Hardware' },
+                { id: 'accuracy', label: 'Accuracy' },
+                { id: 'latency', label: 'Latency' }
               ] as const
             ).map((tab) => {
               const isActive = overlayMode === tab.id;
@@ -259,6 +335,40 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
                   )}
                   <span className="relative z-10">{tab.label}</span>
                 </motion.button>
+              );
+            })}
+          </div>
+
+          {/* Layout Preset Switcher: 60% | 75% | TKL | 109 */}
+          <div
+            role="group"
+            aria-label="Keyboard layout preset"
+            className="flex items-center bg-surface-container-high p-0.5 rounded-lg border border-outline-variant/40"
+          >
+            {KEYBOARD_PRESET_ORDER.map((presetId) => {
+              const meta = KEYBOARD_PRESETS[presetId];
+              const isActive = layoutPreset === presetId;
+              return (
+                <button
+                  key={presetId}
+                  type="button"
+                  title={meta.label}
+                  onClick={() => onLayoutPresetChange(presetId)}
+                  className={`relative px-2 py-1 rounded-md text-xs font-mono cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? 'text-on-primary font-bold'
+                      : 'text-on-surface-variant hover:text-on-surface font-medium'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="kb-preset-pill"
+                      transition={SPRING_PILL}
+                      className="absolute inset-0 rounded-md bg-primary shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{meta.shortLabel}</span>
+                </button>
               );
             })}
           </div>
@@ -314,8 +424,42 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
           </div>
         </div>
 
-        {/* Right Controls: Clear Matrix / Clear Heatmap */}
-        <div className="flex items-center gap-2">
+        {/* Right Controls: Key Guide / Practice Weak Keys / Clear / Collapse */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onToggleKeyGuide && canCollapse && (
+            <button
+              type="button"
+              onClick={onToggleKeyGuide}
+              aria-pressed={showKeyGuide}
+              title="Highlight the next expected key (and Shift) on the deck"
+              className={`px-2.5 py-1 rounded text-[11px] font-sans font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap border ${
+                showKeyGuide
+                  ? 'bg-primary/15 border-primary/50 text-primary'
+                  : 'bg-surface-container-high border-transparent text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                assistant_navigation
+              </span>
+              <span>Key Guide</span>
+            </button>
+          )}
+          {onPracticeWeakKeys && heatmapSummary.trackedKeys > 0 && (
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.94 }}
+              onClick={onPracticeWeakKeys}
+              aria-label="Practice Weak Keys"
+              title="Generate a custom typing drill targeting your 5 slowest or most-missed keys"
+              className="px-2.5 py-1 rounded bg-secondary/15 hover:bg-secondary/25 text-secondary border border-secondary/35 text-[11px] font-sans font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                fitness_center
+              </span>
+              <span>Weak Keys</span>
+            </motion.button>
+          )}
           {overlayMode !== 'hardware' && (
             <motion.button
               type="button"
@@ -340,10 +484,52 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
             <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
               restart_alt
             </span>
-            <span>Clear Matrix</span>
+            <span>Clear</span>
           </motion.button>
+          {canCollapse && onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Hide keyboard deck to focus on typing"
+              aria-label="Hide Keyboard Deck"
+              className="px-2.5 py-1 rounded bg-surface-container-high hover:bg-surface-container-highest text-on-surface-variant hover:text-on-surface text-[11px] font-sans font-semibold transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                expand_less
+              </span>
+              <span>Hide</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Explicit Switch Chatter Detected Alert Banner */}
+      {totalChatterEvents > 0 && (
+        <div
+          role="alert"
+          data-testid="chatter-alert-banner"
+          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-500/15 border border-amber-500/50 text-amber-600 dark:text-amber-300 text-xs font-mono"
+        >
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              report_problem
+            </span>
+            <span>
+              <strong>Switch Chatter Detected:</strong> Key{' '}
+              <strong>{pollingDiagnostics.chatterEvents[0].label}</strong> double-triggered in{' '}
+              <strong>{pollingDiagnostics.chatterEvents[0].deltaMs}ms</strong> (&lt;25ms bounce ·{' '}
+              {totalChatterEvents} total)
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClearMatrix}
+            className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 font-semibold cursor-pointer whitespace-nowrap"
+          >
+            Dismiss &amp; Clear
+          </button>
+        </div>
+      )}
 
       {/* Diagnostic Telemetry Strip (Switches cleanly between Hardware Chatter/Polling & Heatmap Inspector) */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-on-surface-variant bg-surface-container/70 px-3 py-2 rounded-lg border border-outline-variant/25">
@@ -493,47 +679,59 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
         )}
       </div>
 
-      {/* Full 109-Key Chassis Layout */}
+      {/* Dynamic Preset Chassis Layout (60% / 75% / TKL / Full 109) */}
       <div className="w-full overflow-x-auto pb-1 pt-1">
-        <div className="min-w-[940px] flex gap-2.5 font-mono text-[10px] sm:text-[11px] font-semibold text-on-surface-variant">
-          {/* SECTION 1: MAIN ALPHANUMERIC CLUSTER (74 Keys) */}
+        <div
+          data-testid="keyboard-chassis"
+          data-layout-preset={layoutPreset}
+          className={`flex gap-2.5 font-mono text-[10px] sm:text-[11px] font-semibold text-on-surface-variant mx-auto ${
+            presetMeta.showNumpad
+              ? 'min-w-[940px]'
+              : presetMeta.showNavCluster
+                ? 'min-w-[760px] max-w-[920px]'
+                : 'min-w-[600px] max-w-[780px]'
+          }`}
+        >
+          {/* SECTION 1: MAIN ALPHANUMERIC CLUSTER */}
           <div className="flex-1 flex flex-col gap-1.5 min-w-[580px]">
-            {/* F-Row (13 Keys) */}
-            <div className="flex items-center gap-1 w-full">
-              {renderMotionKey(
-                'Escape',
-                'ESC',
-                'flex-1 min-w-[34px] h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-error-crimson',
-                'ESC'
-              )}
-              <div className="w-5 shrink-0" />
-              {['F1', 'F2', 'F3', 'F4'].map((fKey) =>
-                renderMotionKey(
-                  fKey,
-                  fKey,
-                  'flex-1 min-w-[34px] h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center',
-                  fKey
-                )
-              )}
-              <div className="w-3 shrink-0" />
-              {['F5', 'F6', 'F7', 'F8'].map((fKey) =>
-                renderMotionKey(
-                  fKey,
-                  fKey,
-                  'flex-1 min-w-[34px] h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center',
-                  fKey
-                )
-              )}
-              <div className="w-3 shrink-0" />
-              {['F9', 'F10', 'F11', 'F12'].map((fKey) =>
-                renderMotionKey(
-                  fKey,
-                  fKey,
-                  'flex-1 min-w-[34px] h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center',
-                  fKey
-                )
-              )}
-            </div>
+            {/* F-Row (13 Keys — hidden on 60% preset) */}
+            {presetMeta.showFunctionRow && (
+              <div className="flex items-center gap-1 w-full">
+                {renderMotionKey(
+                  'Escape',
+                  'ESC',
+                  'flex-1 min-w-[34px] h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-error-crimson',
+                  'ESC'
+                )}
+                <div className="w-5 shrink-0" />
+                {['F1', 'F2', 'F3', 'F4'].map((fKey) =>
+                  renderMotionKey(
+                    fKey,
+                    fKey,
+                    'flex-1 min-w-[34px] h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center',
+                    fKey
+                  )
+                )}
+                <div className="w-3 shrink-0" />
+                {['F5', 'F6', 'F7', 'F8'].map((fKey) =>
+                  renderMotionKey(
+                    fKey,
+                    fKey,
+                    'flex-1 min-w-[34px] h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center',
+                    fKey
+                  )
+                )}
+                <div className="w-3 shrink-0" />
+                {['F9', 'F10', 'F11', 'F12'].map((fKey) =>
+                  renderMotionKey(
+                    fKey,
+                    fKey,
+                    'flex-1 min-w-[34px] h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center',
+                    fKey
+                  )
+                )}
+              </div>
+            )}
 
             {/* Number Row (14 Keys) */}
             <div className="flex items-center gap-1 w-full">
@@ -740,8 +938,9 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
             </div>
           </div>
 
-          {/* SECTION 2: NAVIGATION & EDITING CLUSTER (13 Keys) */}
-          <div className="flex flex-col gap-1.5 w-[118px] shrink-0">
+          {/* SECTION 2: NAVIGATION & EDITING CLUSTER (13 Keys — TKL & Full 109) */}
+          {presetMeta.showNavCluster && (
+            <div className="flex flex-col gap-1.5 w-[118px] shrink-0">
             <div className="flex items-center gap-1 w-full">
               {[
                 { code: 'PrintScreen', label: 'PRT', title: 'Print Screen' },
@@ -821,10 +1020,12 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
                 )
               )}
             </div>
-          </div>
+            </div>
+          )}
 
-          {/* SECTION 3: FULL NUMERIC KEYPAD & MULTIMEDIA MACROS (22 Keys -> Total 109 Keys) */}
-          <div className="flex flex-col gap-1.5 w-[156px] shrink-0 pl-2 border-l border-outline-variant/25">
+          {/* SECTION 3: FULL NUMERIC KEYPAD & MULTIMEDIA MACROS (22 Keys — Full 109 only) */}
+          {presetMeta.showNumpad && (
+            <div className="flex flex-col gap-1.5 w-[156px] shrink-0 pl-2 border-l border-outline-variant/25">
             <div className="flex items-center gap-1 w-full">
               {renderMotionKey(
                 'AudioVolumeMute',
@@ -966,8 +1167,9 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
                 allKeysVerified ? 'ALL' : 'OK',
                 { title: 'Numpad Equals / Matrix OK' }
               )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </motion.section>

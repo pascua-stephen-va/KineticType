@@ -283,3 +283,33 @@ export function buildExtendedPassage(
 
   return chunks.join(' ');
 }
+
+export function buildSingleQuotePassage(
+  difficulty: Difficulty,
+  seed: number,
+  options?: { codeLanguage?: CodeLanguage; customPassage?: string }
+): string {
+  if (difficulty === 'custom') {
+    const normalized = normalizeCustomPassage(options?.customPassage || DEFAULT_CUSTOM_PASSAGE);
+    return normalized.length >= 10 ? normalized : DEFAULT_CUSTOM_PASSAGE;
+  }
+
+  const bank =
+    difficulty === 'code'
+      ? CODE_SNIPPETS_BY_LANGUAGE[options?.codeLanguage ?? 'typescript']
+      : PASSAGES_BY_DIFFICULTY[difficulty];
+
+  const idx = Math.abs(seed) % bank.length;
+  return bank[idx];
+}
+
+export function buildExactWordCountPassage(
+  difficulty: Difficulty,
+  seed: number,
+  wordCount: number,
+  options?: { codeLanguage?: CodeLanguage; customPassage?: string }
+): string {
+  const safeCount = Math.max(10, Math.min(200, Math.floor(wordCount)));
+  const extended = buildExtendedPassage(difficulty, seed, safeCount + 12, options);
+  return extended.split(' ').slice(0, safeCount).join(' ');
+}

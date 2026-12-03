@@ -1,8 +1,9 @@
+import { User } from 'firebase/auth';
 import { motion, MotionConfig } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CustomPassageModal } from './components/CustomPassageModal';
 import { Header } from './components/Header';
-import { KeyboardTester, TOTAL_KEYS_COUNT } from './components/KeyboardTester';
+import { KeyboardTester } from './components/KeyboardTester';
 import { PrintableCertificate } from './components/PrintableCertificate';
 import { ProfileModal } from './components/ProfileModal';
 import { ResultsModal } from './components/ResultsModal';
@@ -11,7 +12,9 @@ import { TelemetryHud } from './components/TelemetryHud';
 import { CharStatus, TypingArena } from './components/TypingArena';
 import { LeaderboardModal, ShortcutsModal } from './components/UtilityModals';
 import {
+  buildExactWordCountPassage,
   buildExtendedPassage,
+  buildSingleQuotePassage,
   CODE_LANGUAGE_META,
   getPassageBankLength,
   loadStoredCustomPassage,
@@ -19,6 +22,7 @@ import {
   saveStoredCustomPassage
 } from './data/passages';
 import {
+  getCurrentFirebaseUser,
   isFirebaseConfigured,
   loadCloudUserData,
   removeUserLeaderboardEntries,
@@ -31,8 +35,10 @@ import {
 import {
   AppMode,
   CodeLanguage,
+  DailyStreakState,
   Difficulty,
   HistoryRecord,
+  KeyboardLayoutPreset,
   KeyLatencyStat,
   KineticTypeBackupBundle,
   OSLayout,
@@ -40,9 +46,15 @@ import {
   PersistentKeyStat,
   PollingDiagnostics,
   SwitchProfile,
+  TestFormat,
   TestSessionResult,
   UserProfile
 } from './types';
+import {
+  ArenaPreferences,
+  loadStoredArenaPrefs,
+  saveStoredArenaPrefs
+} from './utils/arenaPrefs';
 import { SWITCH_PROFILE_ORDER, soundEngine } from './utils/audio';
 import {
   createBackupBundle,
@@ -73,6 +85,17 @@ import {
   saveStoredHistory,
   triggerFileDownload
 } from './utils/history';
+import {
+  countTestedCodesForPreset,
+  KEYBOARD_PRESETS,
+  resolveNextGuideCodes
+} from './utils/keyboardLayout';
+import {
+  createMistakeTracker,
+  MistakeTrackerState,
+  recordTypingMistake,
+  summarizeMistakes
+} from './utils/mistakes';
 import { EASE_SMOOTH } from './utils/motion';
 import {
   getPersonalBestWpm,
@@ -81,6 +104,7 @@ import {
   saveStoredPacerSettings
 } from './utils/pacer';
 import {
+  applyAuthenticatedUserToProfile,
   awardProfileXp,
   calculateRunXp,
   createFreshLevelOneProfile,
@@ -89,6 +113,15 @@ import {
   loadStoredProfile,
   saveStoredProfile
 } from './utils/profile';
+import {
+  getActiveDailyStreakCount,
+  getDeterministicDailySeed,
+  getLocalDateKey,
+  loadStoredDailyStreak,
+  recordDailyCompletion,
+  saveStoredDailyStreak
+} from './utils/streak';
+import { buildWeakKeysDrillPassage } from './utils/weakKeys';
 
 function createInitialCharStates(words: string[]): CharStatus[][] {
   return words.map((word, idx) => {
@@ -116,19 +149,75 @@ function resolveKeyCode(code: string, key: string): string {
   return key;
 }
 
+const LAYOUT_PRESET_STORAGE_KEY = 'kinetictype_layout_preset_v1';
+
+function loadStoredLayoutPreset(): KeyboardLayoutPreset {
+  if (typeof window === 'undefined') return 'full';
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_PRESET_STORAGE_KEY);
+    if (raw === '60' || raw === '75' || raw === 'tkl' || raw === 'full') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'full';
+}
+
+function buildWordsForFormat(params: {
+  format: TestFormat;
+  difficulty: Difficulty;
+  seed: number;
+  wordCountTarget: number;
+  codeLanguage: CodeLanguage;
+  customPassage: string;
+}): string[] {
+  const { format, difficulty, seed, wordCountTarget, codeLanguage, customPassage } = params;
+  if (format === 'daily') {
+    const dailySeed = getDeterministicDailySeed(
+      getLocalDateKey(),
+      getPassageBankLength('medium')
+    );
+    return buildSingleQuotePassage('medium', dailySeed).split(' ');
+  }
+  if (format === 'quote') {
+    return buildSingleQuotePassage(difficulty, seed, {
+      codeLanguage,
+      customPassage
+    }).split(' ');
+  }
+  if (format === 'words') {
+    return buildExactWordCountPassage(difficulty, seed, wordCountTarget, {
+      codeLanguage,
+      customPassage
+    }).split(' ');
+  }
+  return buildExtendedPassage(difficulty, seed, 90, {
+    codeLanguage,
+    customPassage
+  }).split(' ');
+}
+
 export default function App() {
   // Core UI & Preferences State
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [mode, setMode] = useState<AppMode>('benchmark');
+  const [testFormat, setTestFormat] = useState<TestFormat>('timed');
+  const [wordCountTarget, setWordCountTarget] = useState<number>(50);
   const [osLayout, setOsLayout] = useState<OSLayout>('win');
+  const [layoutPreset, setLayoutPreset] = useState<KeyboardLayoutPreset>(() =>
+    loadStoredLayoutPreset()
+  );
+  const [arenaPrefs, setArenaPrefs] = useState<ArenaPreferences>(() => loadStoredArenaPrefs());
+  const [isCapsLockOn, setIsCapsLockOn] = useState<boolean>(false);
+  const [pointerAwake, setPointerAwake] = useState<boolean>(true);
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
   const [codeLanguage, setCodeLanguage] = useState<CodeLanguage>('typescript');
   const [customPassage, setCustomPassage] = useState<string>(() => loadStoredCustomPassage());
   const [durationSec, setDurationSec] = useState<number>(60);
   const [switchProfile, setSwitchProfile] = useState<SwitchProfile>('blue');
 
-  // Ghost Pacer State
+  // Ghost Pacer & Daily Streak State
   const [pacerSettings, setPacerSettings] = useState<PacerSettings>(() => loadStoredPacerSettings());
+  const [dailyStreak, setDailyStreak] = useState<DailyStreakState>(() => loadStoredDailyStreak());
   const [testStartPerfMs, setTestStartPerfMs] = useState<number | null>(null);
 
   // Passage & Typing State
@@ -145,6 +234,7 @@ export default function App() {
 
   // Timer & Session Telemetry
   const [timeRemaining, setTimeRemaining] = useState<number>(60);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [isTestActive, setIsTestActive] = useState<boolean>(false);
   const [isTestComplete, setIsTestComplete] = useState<boolean>(false);
   const [totalTypedChars, setTotalTypedChars] = useState<number>(0);
@@ -156,7 +246,7 @@ export default function App() {
     'Ready · Press any key to test hardware switch or start typing benchmark'
   );
 
-  // Hardware 109-Key Matrix, Per-Key Heatmap & Chatter/Polling Diagnostics State
+  // Hardware Matrix, Per-Key Heatmap & Chatter/Polling Diagnostics State
   const [pressedCodes, setPressedCodes] = useState<Set<string>>(() => new Set());
   const [testedCodes, setTestedCodes] = useState<Set<string>>(() => new Set());
   const [errorFlashCode, setErrorFlashCode] = useState<string | null>(null);
@@ -184,25 +274,32 @@ export default function App() {
 
   // Refs for accurate high-frequency event handling
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const pointerAwakeRef = useRef<boolean>(true);
+  pointerAwakeRef.current = pointerAwake;
   const lastKeyTimestampRef = useRef<number | null>(null);
   const tabPressedAtRef = useRef<number>(0);
   const intervalsRef = useRef<number[]>([]);
   const keyLatencyMapRef = useRef<Map<string, KeyLatencyStat>>(new Map());
   const sessionKeyStatsRef = useRef<Record<string, PersistentKeyStat>>({});
+  const mistakeTrackerRef = useRef<MistakeTrackerState>(createMistakeTracker());
 
   const latestDataRef = useRef({
     userProfile,
     historyRecords,
-    keyStats
+    keyStats,
+    dailyStreak
   });
-  latestDataRef.current = { userProfile, historyRecords, keyStats };
+  latestDataRef.current = { userProfile, historyRecords, keyStats, dailyStreak };
 
   const telemetryRef = useRef({
     totalTypedChars: 0,
     correctChars: 0,
     errorChars: 0,
     timeRemaining: 60,
+    elapsedSeconds: 0,
     durationSec: 60,
+    testFormat: 'timed' as TestFormat,
+    wordCountTarget: 50,
     wpmTimeline: [] as number[],
     consistency: 96.4
   });
@@ -212,7 +309,10 @@ export default function App() {
     correctChars,
     errorChars,
     timeRemaining,
+    elapsedSeconds,
     durationSec,
+    testFormat,
+    wordCountTarget,
     wpmTimeline,
     consistency
   };
@@ -227,83 +327,125 @@ export default function App() {
     }
   }, [theme]);
 
+  // Restore dimmed chrome as soon as the pointer moves
+  useEffect(() => {
+    const onPointerMove = () => {
+      setPointerAwake(true);
+    };
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('mousemove', onPointerMove, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('mousemove', onPointerMove);
+    };
+  }, []);
+
+  // Reconcile an authenticated Firebase user immediately so login state never waits on or drops due to Firestore
+  const reconcileAuthenticatedUser = useCallback(async (fbUser: User) => {
+    const provider = resolveProviderKind(fbUser);
+    const immediateProfile = applyAuthenticatedUserToProfile(
+      fbUser,
+      latestDataRef.current.userProfile,
+      provider
+    );
+    setUserProfile(immediateProfile);
+    saveStoredProfile(immediateProfile);
+    setCloudSyncStatus('Syncing...');
+
+    try {
+      const cloud = await loadCloudUserData(fbUser.uid);
+      const snap = latestDataRef.current;
+
+      if (cloud && cloud.profile) {
+        const mergedProfile: UserProfile = {
+          ...cloud.profile,
+          uid: fbUser.uid,
+          isLoggedIn: true,
+          authProvider: provider,
+          name: cloud.profile.name || fbUser.displayName || immediateProfile.name,
+          email: fbUser.email || cloud.profile.email || immediateProfile.email,
+          photoURL: fbUser.photoURL || cloud.profile.photoURL,
+          useDefaultPhoto: false
+        };
+
+        // Merge cloud + local history & key stats without losing local offline runs
+        const mergedHistoryMap = new Map<string, HistoryRecord>();
+        for (const r of snap.historyRecords) mergedHistoryMap.set(r.id, r);
+        for (const r of cloud.historyRecords) mergedHistoryMap.set(r.id, { ...r, isUser: true });
+        const mergedHistory = Array.from(mergedHistoryMap.values()).sort(
+          (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
+        );
+
+        const mergedKeys = mergeKeyStatMaps(snap.keyStats, cloud.keyStats);
+
+        setUserProfile(mergedProfile);
+        saveStoredProfile(mergedProfile);
+        setHistoryRecords(mergedHistory);
+        saveStoredHistory(mergedHistory);
+        setKeyStats(mergedKeys);
+        saveStoredKeyStats(mergedKeys);
+        setCloudSyncStatus('Synced with cloud');
+      } else {
+        // Brand new cloud user: seed cloud doc from fresh Level 1 or current profile
+        const nextProfile: UserProfile = {
+          ...createFreshLevelOneProfile(
+            fbUser.displayName || fbUser.email?.split('@')[0] || immediateProfile.name,
+            fbUser.email || immediateProfile.email,
+            snap.userProfile.avatarColor || 'cyan'
+          ),
+          uid: fbUser.uid,
+          isLoggedIn: true,
+          authProvider: provider,
+          photoURL: fbUser.photoURL || undefined,
+          competeOnLeaderboard: Boolean(snap.userProfile.competeOnLeaderboard)
+        };
+        setUserProfile(nextProfile);
+        saveStoredProfile(nextProfile);
+        await saveCloudUserData(fbUser.uid, {
+          profile: nextProfile,
+          historyRecords: snap.historyRecords,
+          keyStats: snap.keyStats
+        });
+        setCloudSyncStatus('Cloud profile created');
+      }
+    } catch {
+      // Keep the authenticated profile active even if Firestore is offline or unreachable
+      setCloudSyncStatus('Signed in (cloud sync paused)');
+    }
+  }, []);
+
   // Firebase Auth subscription (no-op unless VITE_FIREBASE_* env vars are provided)
   useEffect(() => {
     if (!isFirebaseConfigured) return;
 
-    const unsubscribe = subscribeFirebaseAuth(async (fbUser) => {
+    let sawActiveFirebaseSession = false;
+
+    const existingFbUser = getCurrentFirebaseUser();
+    if (existingFbUser) {
+      sawActiveFirebaseSession = true;
+      void reconcileAuthenticatedUser(existingFbUser);
+    }
+
+    const unsubscribe = subscribeFirebaseAuth((fbUser) => {
       if (!fbUser) {
-        if (latestDataRef.current.userProfile.uid) {
+        // Only clear profile if Firebase transitioned from signed-in -> signed-out during this session.
+        // Never wipe an already-persisted signed-in profile on cold mount (e.g. iframe storage partitioning).
+        if (sawActiveFirebaseSession && latestDataRef.current.userProfile.uid) {
+          sawActiveFirebaseSession = false;
           setUserProfile(DEFAULT_GUEST_PROFILE);
           saveStoredProfile(DEFAULT_GUEST_PROFILE);
           setCloudSyncStatus(null);
+        } else if (latestDataRef.current.userProfile.uid) {
+          setCloudSyncStatus('Signed in locally');
         }
         return;
       }
-      const provider = resolveProviderKind(fbUser);
-      setCloudSyncStatus('Syncing...');
-      try {
-        const cloud = await loadCloudUserData(fbUser.uid);
-        const snap = latestDataRef.current;
-
-        if (cloud && cloud.profile) {
-          const mergedProfile: UserProfile = {
-            ...cloud.profile,
-            uid: fbUser.uid,
-            isLoggedIn: true,
-            authProvider: provider,
-            name: cloud.profile.name || fbUser.displayName || 'Typist',
-            email: fbUser.email || cloud.profile.email || '',
-            photoURL: fbUser.photoURL || cloud.profile.photoURL,
-            useDefaultPhoto: false
-          };
-
-          // Merge cloud + local history & key stats without losing local offline runs
-          const mergedHistoryMap = new Map<string, HistoryRecord>();
-          for (const r of snap.historyRecords) mergedHistoryMap.set(r.id, r);
-          for (const r of cloud.historyRecords) mergedHistoryMap.set(r.id, { ...r, isUser: true });
-          const mergedHistory = Array.from(mergedHistoryMap.values()).sort(
-            (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
-          );
-
-          const mergedKeys = mergeKeyStatMaps(snap.keyStats, cloud.keyStats);
-
-          setUserProfile(mergedProfile);
-          saveStoredProfile(mergedProfile);
-          setHistoryRecords(mergedHistory);
-          saveStoredHistory(mergedHistory);
-          setKeyStats(mergedKeys);
-          saveStoredKeyStats(mergedKeys);
-          setCloudSyncStatus('Synced with cloud');
-        } else {
-          // Brand new cloud user: seed cloud doc from fresh Level 1 or current local profile
-          const nextProfile: UserProfile = {
-            ...createFreshLevelOneProfile(
-              fbUser.displayName || fbUser.email?.split('@')[0] || 'Typist',
-              fbUser.email || '',
-              snap.userProfile.avatarColor || 'cyan'
-            ),
-            uid: fbUser.uid,
-            authProvider: provider,
-            photoURL: fbUser.photoURL || undefined,
-            competeOnLeaderboard: Boolean(snap.userProfile.competeOnLeaderboard)
-          };
-          setUserProfile(nextProfile);
-          saveStoredProfile(nextProfile);
-          await saveCloudUserData(fbUser.uid, {
-            profile: nextProfile,
-            historyRecords: snap.historyRecords,
-            keyStats: snap.keyStats
-          });
-          setCloudSyncStatus('Cloud profile created');
-        }
-      } catch {
-        setCloudSyncStatus('Cloud sync paused');
-      }
+      sawActiveFirebaseSession = true;
+      void reconcileAuthenticatedUser(fbUser);
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [reconcileAuthenticatedUser]);
 
   const syncToCloudIfConnected = useCallback(
     async (
@@ -332,7 +474,10 @@ export default function App() {
   );
 
   // Derived Live Telemetry & Ghost Pacer WPM
-  const elapsedSec = Math.max(1, durationSec - timeRemaining);
+  const elapsedSec =
+    testFormat === 'timed'
+      ? Math.max(1, durationSec - timeRemaining)
+      : Math.max(1, elapsedSeconds);
   const elapsedMinutes = isTestActive || isTestComplete ? Math.max(0.02, elapsedSec / 60) : 1;
   const liveWpm =
     isTestActive || isTestComplete
@@ -353,11 +498,50 @@ export default function App() {
     [pacerSettings, historyRecords, difficulty]
   );
 
+  const activeDailyStreakCount = useMemo(
+    () => getActiveDailyStreakCount(dailyStreak),
+    [dailyStreak]
+  );
+
+  const testedCountForPreset = useMemo(
+    () => countTestedCodesForPreset(testedCodes, layoutPreset),
+    [testedCodes, layoutPreset]
+  );
+
+  const totalKeysForPreset = KEYBOARD_PRESETS[layoutPreset].keyCount;
+
+  const nextGuideCodes = useMemo(() => {
+    if (mode === 'tester' || isTestComplete) return [];
+    const currentWord = words[wordIndex];
+    if (!currentWord) return [];
+    const expectedChar =
+      charIndex === currentWord.length
+        ? wordIndex < words.length - 1
+          ? ' '
+          : null
+        : currentWord[charIndex] ?? null;
+    return resolveNextGuideCodes(expectedChar);
+  }, [charIndex, isTestComplete, mode, wordIndex, words]);
+
+  const anyModalOpen =
+    isProfileOpen || isCustomPassageOpen || isResultsOpen || isLeaderboardOpen || isShortcutsOpen;
+
+  const isFocusDimmed =
+    isTestActive &&
+    arenaPrefs.focusDimming &&
+    !pointerAwake &&
+    mode !== 'tester' &&
+    !anyModalOpen;
+
   // Build diagnostic summary on test completion
   const buildSessionResult = useCallback(
     (isSample = false): TestSessionResult => {
       const snap = telemetryRef.current;
-      const elapsed = isSample ? snap.durationSec : Math.max(1, snap.durationSec - snap.timeRemaining);
+      const elapsed = isSample
+        ? snap.durationSec
+        : snap.testFormat === 'timed'
+          ? Math.max(1, snap.durationSec - snap.timeRemaining)
+          : Math.max(1, snap.elapsedSeconds);
       const mins = Math.max(0.02, elapsed / 60);
 
       const finalWpm = isSample
@@ -389,6 +573,10 @@ export default function App() {
         }
       });
 
+      const mistakeSummary = isSample
+        ? { confusedPairs: [], mistypedWords: [] }
+        : summarizeMistakes(mistakeTrackerRef.current);
+
       const idSuffix = Math.floor(10000 + Math.random() * 89999);
       return {
         id: `KT-${idSuffix}-${difficulty.slice(0, 3).toUpperCase()}`,
@@ -399,9 +587,11 @@ export default function App() {
         correctChars: isSample ? 390 : snap.correctChars,
         errorChars: isSample ? 2 : snap.errorChars,
         totalTypedChars: isSample ? 398 : snap.totalTypedChars,
-        durationSec: snap.durationSec,
+        durationSec: snap.testFormat === 'timed' ? snap.durationSec : elapsed,
         elapsedSec: elapsed,
-        difficulty,
+        difficulty: snap.testFormat === 'daily' ? 'medium' : difficulty,
+        testFormat: snap.testFormat,
+        wordCountTarget: snap.testFormat === 'words' ? snap.wordCountTarget : undefined,
         codeLanguage: difficulty === 'code' ? codeLanguage : undefined,
         mode,
         osLayout,
@@ -415,6 +605,8 @@ export default function App() {
           mostErrored: isSample ? { key: 'B', errors: 1 } : mostErrored,
           fastest: isSample ? { key: 'E', avgMs: 99 } : fastest
         },
+        confusedPairs: mistakeSummary.confusedPairs,
+        mistypedWords: mistakeSummary.mistypedWords,
         completedAt: new Date().toISOString()
       };
     },
@@ -424,6 +616,7 @@ export default function App() {
   const completeTest = useCallback(() => {
     setIsTestActive(false);
     setIsTestComplete(true);
+    setPointerAwake(true);
     setStatusMessage('Session complete · Review diagnostics or press Tab + Enter to retry');
 
     const result = buildSessionResult(false);
@@ -447,29 +640,45 @@ export default function App() {
       setKeyStats(nextKeyStats);
       saveStoredKeyStats(nextKeyStats);
 
+      if (telemetryRef.current.testFormat === 'daily') {
+        const nextStreak = recordDailyCompletion(snap.dailyStreak);
+        setDailyStreak(nextStreak);
+        saveStoredDailyStreak(nextStreak);
+      }
+
       void syncToCloudIfConnected(nextProfile, nextHistory, nextKeyStats, record);
     }
   }, [buildSessionResult, syncToCloudIfConnected]);
 
-  // Countdown interval while test is active
+  // Countdown (timed) or elapsed stopwatch (words/quote/daily) while test is active
   useEffect(() => {
     if (!isTestActive) return;
 
     const timer = window.setInterval(() => {
-      setTimeRemaining((prev) => {
-        const next = prev - 1;
-        const snap = telemetryRef.current;
-        const elapsed = Math.max(1, snap.durationSec - next);
-        const instantWpm = Math.max(0, Math.round(snap.correctChars / 5 / (elapsed / 60)));
-        setWpmTimeline((hist) => [...hist, instantWpm]);
+      if (telemetryRef.current.testFormat === 'timed') {
+        setTimeRemaining((prev) => {
+          const next = prev - 1;
+          const snap = telemetryRef.current;
+          const elapsed = Math.max(1, snap.durationSec - next);
+          const instantWpm = Math.max(0, Math.round(snap.correctChars / 5 / (elapsed / 60)));
+          setWpmTimeline((hist) => [...hist, instantWpm]);
 
-        if (next <= 0) {
-          window.clearInterval(timer);
-          setTimeout(() => completeTest(), 0);
-          return 0;
-        }
-        return next;
-      });
+          if (next <= 0) {
+            window.clearInterval(timer);
+            setTimeout(() => completeTest(), 0);
+            return 0;
+          }
+          return next;
+        });
+      } else {
+        setElapsedSeconds((prev) => {
+          const next = prev + 1;
+          const snap = telemetryRef.current;
+          const instantWpm = Math.max(0, Math.round(snap.correctChars / 5 / (next / 60)));
+          setWpmTimeline((hist) => [...hist, instantWpm]);
+          return next;
+        });
+      }
     }, 1000);
 
     return () => window.clearInterval(timer);
@@ -482,32 +691,42 @@ export default function App() {
       nextSeed?: number,
       nextDuration: number = durationSec,
       nextCodeLang: CodeLanguage = codeLanguage,
-      nextCustomText: string = customPassage
+      nextCustomText: string = customPassage,
+      nextFormat: TestFormat = testFormat,
+      nextWordTarget: number = wordCountTarget
     ) => {
       const resolvedSeed =
         nextSeed !== undefined
           ? nextSeed
           : nextDifficulty === 'custom'
             ? 0
-            : pickNextRandomPassageSeed(
-                passageSeed,
-                getPassageBankLength(nextDifficulty, nextCodeLang)
-              );
+            : nextFormat === 'daily'
+              ? getDeterministicDailySeed(getLocalDateKey(), getPassageBankLength('medium'))
+              : pickNextRandomPassageSeed(
+                  passageSeed,
+                  getPassageBankLength(nextDifficulty, nextCodeLang)
+                );
 
       setPassageSeed(resolvedSeed);
 
-      const generatedWords = buildExtendedPassage(nextDifficulty, resolvedSeed, 90, {
+      const generatedWords = buildWordsForFormat({
+        format: nextFormat,
+        difficulty: nextDifficulty,
+        seed: resolvedSeed,
+        wordCountTarget: nextWordTarget,
         codeLanguage: nextCodeLang,
         customPassage: nextCustomText
-      }).split(' ');
+      });
       setWords(generatedWords);
       setCharStates(createInitialCharStates(generatedWords));
       setWordIndex(0);
       setCharIndex(0);
       setIsTestActive(false);
       setIsTestComplete(false);
+      setPointerAwake(true);
       setTestStartPerfMs(null);
       setTimeRemaining(nextDuration);
+      setElapsedSeconds(0);
       setTotalTypedChars(0);
       setCorrectChars(0);
       setErrorChars(0);
@@ -518,11 +737,18 @@ export default function App() {
       intervalsRef.current = [];
       keyLatencyMapRef.current.clear();
       sessionKeyStatsRef.current = {};
+      mistakeTrackerRef.current = createMistakeTracker();
 
       if (mode === 'blind') {
         setStatusMessage('Blind Typing Mode Active · Visual feedback masked');
       } else if (mode === 'tester') {
         setStatusMessage('Keyboard Tester Mode Active · Strike every physical keycap to verify registers');
+      } else if (nextFormat === 'daily') {
+        setStatusMessage(`Daily Challenge (${getLocalDateKey()}) · Complete the passage to log today's streak`);
+      } else if (nextFormat === 'words') {
+        setStatusMessage(`Word Count Sprint (${nextWordTarget} words) · Finish all words to complete run`);
+      } else if (nextFormat === 'quote') {
+        setStatusMessage('Full Quote Mode · Complete the entire passage from start to finish');
       } else if (nextDifficulty === 'extreme') {
         setStatusMessage(
           'Extreme (Symbols & Numbers) Loaded · Type to drill shifted symbols & digits'
@@ -537,7 +763,7 @@ export default function App() {
 
       inputRef.current?.focus();
     },
-    [codeLanguage, customPassage, difficulty, durationSec, mode, passageSeed]
+    [codeLanguage, customPassage, difficulty, durationSec, mode, passageSeed, testFormat, wordCountTarget]
   );
 
   const handleCloseResults = useCallback(() => {
@@ -545,8 +771,38 @@ export default function App() {
     resetTest();
   }, [resetTest]);
 
+  const handleRetrySamePassage = useCallback(() => {
+    setIsResultsOpen(false);
+    resetTest(
+      difficulty,
+      passageSeed,
+      durationSec,
+      codeLanguage,
+      customPassage,
+      testFormat,
+      wordCountTarget
+    );
+  }, [codeLanguage, customPassage, difficulty, durationSec, passageSeed, resetTest, testFormat, wordCountTarget]);
+
+  const handlePracticeWeakKeys = useCallback(() => {
+    const { weakKeys, passage } = buildWeakKeysDrillPassage(latestDataRef.current.keyStats, 45);
+    setCustomPassage(passage);
+    saveStoredCustomPassage(passage);
+    setDifficulty('custom');
+    setTestFormat('quote');
+    if (mode === 'tester') {
+      setMode('benchmark');
+    }
+    setIsResultsOpen(false);
+    resetTest('custom', 0, durationSec, codeLanguage, passage, 'quote', wordCountTarget);
+    const keyLabels =
+      weakKeys.length > 0 ? weakKeys.map((k) => k.label).join(', ') : 'Q, Z, X, J, P';
+    setStatusMessage(`Weak Keys Drill (${keyLabels}) · Targeted practice loaded`);
+  }, [codeLanguage, durationSec, mode, resetTest, wordCountTarget]);
+
   const handleModeChange = (nextMode: AppMode) => {
     setMode(nextMode);
+    setPointerAwake(true);
     if (nextMode === 'blind') {
       setStatusMessage('Blind Typing Mode Active · Visual feedback masked');
     } else if (nextMode === 'tester') {
@@ -557,9 +813,29 @@ export default function App() {
     inputRef.current?.focus();
   };
 
+  const handleTestFormatChange = (nextFormat: TestFormat) => {
+    setTestFormat(nextFormat);
+    resetTest(difficulty, undefined, durationSec, codeLanguage, customPassage, nextFormat, wordCountTarget);
+  };
+
+  const handleWordCountTargetChange = (nextCount: number) => {
+    setWordCountTarget(nextCount);
+    setTestFormat('words');
+    resetTest(difficulty, undefined, durationSec, codeLanguage, customPassage, 'words', nextCount);
+  };
+
+  const handleStartDailyChallenge = () => {
+    if (mode === 'tester') {
+      setMode('benchmark');
+    }
+    setTestFormat('daily');
+    resetTest('medium', undefined, durationSec, codeLanguage, customPassage, 'daily', wordCountTarget);
+  };
+
   const handleDurationChange = (nextSec: number) => {
     setDurationSec(nextSec);
-    resetTest(difficulty, undefined, nextSec, codeLanguage, customPassage);
+    setTestFormat('timed');
+    resetTest(difficulty, undefined, nextSec, codeLanguage, customPassage, 'timed', wordCountTarget);
   };
 
   const handleDifficultyChange = (nextDiff: Difficulty) => {
@@ -567,23 +843,50 @@ export default function App() {
     if (nextDiff === 'custom') {
       setIsCustomPassageOpen(true);
     }
-    resetTest(nextDiff, undefined, durationSec, codeLanguage, customPassage);
+    const nextFmt = testFormat === 'daily' ? 'timed' : testFormat;
+    if (nextFmt !== testFormat) {
+      setTestFormat(nextFmt);
+    }
+    resetTest(nextDiff, undefined, durationSec, codeLanguage, customPassage, nextFmt, wordCountTarget);
   };
 
   const handleCodeLanguageChange = (nextLang: CodeLanguage) => {
     setCodeLanguage(nextLang);
-    resetTest('code', undefined, durationSec, nextLang, customPassage);
+    const nextFmt = testFormat === 'daily' ? 'timed' : testFormat;
+    if (nextFmt !== testFormat) {
+      setTestFormat(nextFmt);
+    }
+    resetTest('code', undefined, durationSec, nextLang, customPassage, nextFmt, wordCountTarget);
   };
 
   const handleApplyCustomPassage = (normalizedText: string) => {
     setCustomPassage(normalizedText);
     saveStoredCustomPassage(normalizedText);
     setDifficulty('custom');
-    resetTest('custom', 0, durationSec, codeLanguage, normalizedText);
+    const nextFmt = testFormat === 'daily' ? 'quote' : testFormat;
+    if (nextFmt !== testFormat) {
+      setTestFormat(nextFmt);
+    }
+    resetTest('custom', 0, durationSec, codeLanguage, normalizedText, nextFmt, wordCountTarget);
   };
 
   const handleNewPrompt = () => {
-    resetTest(difficulty, undefined, durationSec, codeLanguage, customPassage);
+    resetTest(difficulty, undefined, durationSec, codeLanguage, customPassage, testFormat, wordCountTarget);
+  };
+
+  const handleArenaPrefsChange = (next: ArenaPreferences) => {
+    setArenaPrefs(next);
+    saveStoredArenaPrefs(next);
+  };
+
+  const handleLayoutPresetChange = (nextPreset: KeyboardLayoutPreset) => {
+    setLayoutPreset(nextPreset);
+    try {
+      window.localStorage.setItem(LAYOUT_PRESET_STORAGE_KEY, nextPreset);
+    } catch {
+      // ignore storage errors
+    }
+    setStatusMessage(`Keyboard deck switched to ${KEYBOARD_PRESETS[nextPreset].label}`);
   };
 
   const handlePacerSettingsChange = (next: PacerSettings) => {
@@ -666,10 +969,11 @@ export default function App() {
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
     };
 
-    const anyModalOpen =
-      isProfileOpen || isCustomPassageOpen || isResultsOpen || isLeaderboardOpen || isShortcutsOpen;
-
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.getModifierState === 'function') {
+        setIsCapsLockOn(e.getModifierState('CapsLock'));
+      }
+
       if (e.key === 'Escape' && anyModalOpen) {
         if (isResultsOpen) {
           handleCloseResults();
@@ -831,6 +1135,9 @@ export default function App() {
       }
 
       if (key.length === 1) {
+        if (pointerAwakeRef.current) {
+          setPointerAwake(false);
+        }
         if (!isTestActive) {
           setIsTestActive(true);
           setTestStartPerfMs(nowPerf);
@@ -885,11 +1192,15 @@ export default function App() {
         lastKeyTimestampRef.current = nowPerf;
         soundEngine.playSwitch(switchProfile, 'down', !isMatch);
 
+        telemetryRef.current.totalTypedChars += 1;
         setTotalTypedChars((n) => n + 1);
         if (isMatch) {
+          telemetryRef.current.correctChars += 1;
           setCorrectChars((n) => n + 1);
         } else {
+          telemetryRef.current.errorChars += 1;
           setErrorChars((n) => n + 1);
+          recordTypingMistake(mistakeTrackerRef.current, expectedChar, key, currentWord);
           setErrorFlashCode(code);
           setTimeout(() => {
             setErrorFlashCode((curr) => (curr === code ? null : curr));
@@ -912,7 +1223,7 @@ export default function App() {
           setWordIndex(nextWordIndex);
           setCharIndex(0);
 
-          if (words.length - nextWordIndex < 25) {
+          if (testFormat === 'timed' && words.length - nextWordIndex < 25) {
             const extraWords = buildExtendedPassage(difficulty, passageSeed + nextWordIndex, 40, {
               codeLanguage,
               customPassage
@@ -928,12 +1239,15 @@ export default function App() {
             });
           }
         } else {
-          completeTest();
+          setTimeout(() => completeTest(), 0);
         }
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (typeof e.getModifierState === 'function') {
+        setIsCapsLockOn(e.getModifierState('CapsLock'));
+      }
       if (isProfileOpen || isCustomPassageOpen || isForeignFormControl(e.target)) {
         return;
       }
@@ -973,6 +1287,7 @@ export default function App() {
       window.removeEventListener('blur', onWindowBlur);
     };
   }, [
+    anyModalOpen,
     charIndex,
     codeLanguage,
     completeTest,
@@ -990,6 +1305,7 @@ export default function App() {
     passageSeed,
     resetTest,
     switchProfile,
+    testFormat,
     wordIndex,
     words
   ]);
@@ -1128,6 +1444,12 @@ export default function App() {
         <Header
           mode={mode}
           onModeChange={handleModeChange}
+          testFormat={testFormat}
+          onTestFormatChange={handleTestFormatChange}
+          wordCountTarget={wordCountTarget}
+          onWordCountTargetChange={handleWordCountTargetChange}
+          dailyStreakCount={activeDailyStreakCount}
+          isFocusDimmed={isFocusDimmed}
           switchProfile={switchProfile}
           onCycleSwitchProfile={handleCycleSwitchProfile}
           theme={theme}
@@ -1136,8 +1458,8 @@ export default function App() {
           onDurationChange={handleDurationChange}
           difficulty={difficulty}
           onDifficultyChange={handleDifficultyChange}
-          testedCount={Math.min(TOTAL_KEYS_COUNT, testedCodes.size)}
-          totalKeysCount={TOTAL_KEYS_COUNT}
+          testedCount={testedCountForPreset}
+          totalKeysCount={totalKeysForPreset}
           activeHeldCount={pressedCodes.size}
           lastEventLatencyMs={lastEventLatencyMs}
           onResetTester={handleClearMatrix}
@@ -1154,8 +1476,12 @@ export default function App() {
 
           <div className="max-w-[1240px] w-full mx-auto px-4 sm:px-8 flex flex-col gap-5 relative z-10">
             <TelemetryHud
+              testFormat={testFormat}
               timeRemaining={timeRemaining}
+              elapsedSec={isTestActive || isTestComplete ? elapsedSeconds : 0}
               durationSec={durationSec}
+              wordsCompleted={isTestComplete ? words.length : wordIndex}
+              totalWords={words.length}
               netWpm={liveWpm}
               accuracy={liveAccuracy}
               cpm={liveCpm}
@@ -1173,6 +1499,9 @@ export default function App() {
               codeLanguage={codeLanguage}
               onCodeLanguageChange={handleCodeLanguageChange}
               onOpenCustomPassage={() => setIsCustomPassageOpen(true)}
+              arenaPrefs={arenaPrefs}
+              onArenaPrefsChange={handleArenaPrefsChange}
+              isCapsLockOn={isCapsLockOn}
               pacerSettings={pacerSettings}
               activePacerWpm={activePacerWpm}
               personalBestWpm={personalBestWpm}
@@ -1191,8 +1520,23 @@ export default function App() {
             <KeyboardTester
               osLayout={osLayout}
               onOSLayoutChange={handleOSLayoutChange}
+              layoutPreset={layoutPreset}
+              onLayoutPresetChange={handleLayoutPresetChange}
               pressedCodes={pressedCodes}
               testedCodes={testedCodes}
+              nextGuideCodes={nextGuideCodes}
+              showKeyGuide={arenaPrefs.keyGuide && mode !== 'tester'}
+              onToggleKeyGuide={() =>
+                handleArenaPrefsChange({ ...arenaPrefs, keyGuide: !arenaPrefs.keyGuide })
+              }
+              isCollapsed={mode !== 'tester' && arenaPrefs.keyboardCollapsed}
+              canCollapse={mode !== 'tester'}
+              onToggleCollapse={() =>
+                handleArenaPrefsChange({
+                  ...arenaPrefs,
+                  keyboardCollapsed: !arenaPrefs.keyboardCollapsed
+                })
+              }
               errorFlashCode={errorFlashCode}
               lastPressedKey={lastPressedKey}
               lastPressedCode={lastPressedCode}
@@ -1200,23 +1544,28 @@ export default function App() {
               pollingDiagnostics={pollingDiagnostics}
               onClearMatrix={handleClearMatrix}
               onClearHeatmap={handleClearHeatmap}
+              onPracticeWeakKeys={handlePracticeWeakKeys}
               onVirtualKeyClick={handleVirtualKeyClick}
             />
 
             <SnapshotCards
               difficulty={difficulty}
+              testFormat={testFormat}
               consistency={consistency}
               historyCount={historyRecords.length}
+              dailyStreak={dailyStreak}
+              isFocusDimmed={isFocusDimmed}
               onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+              onStartDailyChallenge={handleStartDailyChallenge}
             />
           </div>
         </main>
 
         <motion.footer
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.4, delay: 0.25, ease: EASE_SMOOTH }}
-          className="w-full bg-surface-container-lowest py-4 border-t border-outline-variant/25 print:hidden"
+          animate={{ opacity: isFocusDimmed ? 0.18 : 1 }}
+          transition={{ duration: 0.22, ease: EASE_SMOOTH }}
+          className="w-full bg-surface-container-lowest py-4 border-t border-outline-variant/25 hover:!opacity-100 print:hidden"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
             {/* Utility Actions: Shortcuts, Feedback */}
@@ -1284,6 +1633,8 @@ export default function App() {
           onClearUserHistory={handleClearUserHistory}
           onClose={handleCloseResults}
           onPrintCertificate={() => window.print()}
+          onRetrySamePassage={handleRetrySamePassage}
+          onPracticeWeakKeys={handlePracticeWeakKeys}
           onRestart={() => resetTest()}
         />
 
@@ -1293,7 +1644,9 @@ export default function App() {
           historyRecords={historyRecords}
           keyStats={keyStats}
           cloudSyncStatus={cloudSyncStatus}
+          dailyStreak={dailyStreak}
           onSaveProfile={handleSaveProfile}
+          onAuthSuccess={(fbUser) => void reconcileAuthenticatedUser(fbUser)}
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
           onTriggerCloudSync={() =>
