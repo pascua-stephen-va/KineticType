@@ -746,11 +746,8 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
         {/* Rendered Interactive Words Stream */}
         <motion.div
           ref={wordsContainerRef}
-          initial={{ y: 0, filter: 'blur(0px)' }}
-          animate={{
-            y: -scrollOffsetY,
-            filter: mode === 'blind' ? 'blur(10px)' : 'blur(0px)'
-          }}
+          initial={{ y: 0 }}
+          animate={{ y: -scrollOffsetY }}
           transition={{ duration: 0.22, ease: EASE_SMOOTH }}
           className="flex flex-wrap items-center gap-x-3 gap-y-0 relative z-10 select-none"
         >
@@ -801,22 +798,6 @@ export const TypingArena: React.FC<TypingArenaProps> = ({
           className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-surface-container/60 to-transparent pointer-events-none z-20"
         />
       </div>
-
-      {/* Blind mode subtle hint */}
-      <AnimatePresence>
-        {mode === 'blind' && (
-          <motion.div
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.18, ease: EASE_SMOOTH }}
-            className="mt-2 flex items-center justify-between text-xs font-mono text-on-surface-variant"
-          >
-            <span>Blind Typing active — characters stay masked until test completion</span>
-            <span className="text-primary">Audio cues active</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Hidden Master Input capturing focus smoothly */}
       <input

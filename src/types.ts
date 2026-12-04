@@ -1,4 +1,4 @@
-export type AppMode = 'benchmark' | 'tester' | 'blind';
+export type AppMode = 'benchmark' | 'tester';
 export type TestFormat = 'timed' | 'words' | 'quote' | 'daily';
 export type KeyboardLayoutPreset = '60' | '75' | 'tkl' | 'full';
 export type OSLayout = 'win' | 'mac';

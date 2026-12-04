@@ -76,8 +76,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const modeOptions: { id: AppMode; label: string; shortLabel: string; icon: string }[] = [
     { id: 'benchmark', label: 'Benchmark Test', shortLabel: 'Benchmark', icon: 'timer' },
-    { id: 'tester', label: 'Keyboard Tester', shortLabel: 'Keyboard Tester', icon: 'keyboard' },
-    { id: 'blind', label: 'Blind Typing', shortLabel: 'Blind', icon: 'visibility_off' }
+    { id: 'tester', label: 'Keyboard Tester', shortLabel: 'Keyboard Tester', icon: 'keyboard' }
   ];
 
   return (
@@ -370,7 +369,7 @@ export const Header: React.FC<HeaderProps> = ({
               </motion.button>
             </div>
           ) : (
-            /* Benchmark & Blind Typing Context Controls */
+            /* Benchmark Context Controls */
             <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 w-full">
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {/* Test Format Segmented Control: Timed | Words | Quote | Daily */}

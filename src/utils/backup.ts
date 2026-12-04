@@ -62,7 +62,7 @@ function sanitizeHistoryRecord(raw: unknown): HistoryRecord | null {
     ? (rawDifficulty as Difficulty)
     : 'medium';
 
-  const mode = r.mode === 'blind' || r.mode === 'tester' ? r.mode : 'benchmark';
+  const mode = r.mode === 'tester' ? 'tester' : 'benchmark';
   const osLayout = r.osLayout === 'mac' ? 'mac' : 'win';
 
   return {

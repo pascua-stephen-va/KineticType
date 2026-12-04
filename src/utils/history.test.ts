@@ -42,7 +42,7 @@ const sampleRunB: HistoryRecord = {
   errorChars: 0,
   totalTypedChars: 590,
   difficulty: 'hard',
-  mode: 'blind',
+  mode: 'benchmark',
   durationSec: 60,
   elapsedSec: 60,
   osLayout: 'mac',

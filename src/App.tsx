@@ -739,9 +739,7 @@ export default function App() {
       sessionKeyStatsRef.current = {};
       mistakeTrackerRef.current = createMistakeTracker();
 
-      if (mode === 'blind') {
-        setStatusMessage('Blind Typing Mode Active · Visual feedback masked');
-      } else if (mode === 'tester') {
+      if (mode === 'tester') {
         setStatusMessage('Keyboard Tester Mode Active · Strike every physical keycap to verify registers');
       } else if (nextFormat === 'daily') {
         setStatusMessage(`Daily Challenge (${getLocalDateKey()}) · Complete the passage to log today's streak`);
@@ -803,9 +801,7 @@ export default function App() {
   const handleModeChange = (nextMode: AppMode) => {
     setMode(nextMode);
     setPointerAwake(true);
-    if (nextMode === 'blind') {
-      setStatusMessage('Blind Typing Mode Active · Visual feedback masked');
-    } else if (nextMode === 'tester') {
+    if (nextMode === 'tester') {
       setStatusMessage('Keyboard Tester Mode Active · Strike every physical keycap to verify registers');
     } else {
       setStatusMessage('Benchmark Test Active · Speed & accuracy tracking');
@@ -1056,7 +1052,7 @@ export default function App() {
         return;
       }
 
-      // Typing Benchmark & Blind Mode
+      // Typing Benchmark Mode
       if (isTestComplete || isResultsOpen || isLeaderboardOpen || isShortcutsOpen) {
         return;
       }

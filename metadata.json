@@ -1,6 +1,6 @@
 {
   "name": "KineticType",
-  "description": "A high-precision typing speed benchmark, blind typing arena, and 109-key mechanical keyboard diagnostic tester with live telemetry, switch audio, and downloadable history.",
+  "description": "A high-precision typing speed benchmark and 109-key mechanical keyboard diagnostic tester with live telemetry, switch audio, and downloadable history.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
