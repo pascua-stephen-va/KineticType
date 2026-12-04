@@ -30,7 +30,8 @@ import {
   saveCloudUserData,
   signOutFirebase,
   submitGlobalLeaderboardEntry,
-  subscribeFirebaseAuth
+  subscribeFirebaseAuth,
+  syncAllBestLeaderboardEntries
 } from './services/firebase';
 import {
   AppMode,
@@ -91,6 +92,10 @@ import {
   resolveNextGuideCodes
 } from './utils/keyboardLayout';
 import {
+  publishUserToLocalLeaderboard,
+  removeUserFromLocalLeaderboard
+} from './utils/leaderboard';
+import {
   createMistakeTracker,
   MistakeTrackerState,
   recordTypingMistake,
@@ -110,7 +115,9 @@ import {
   createFreshLevelOneProfile,
   DEFAULT_GUEST_PROFILE,
   getRankTitleForLevel,
+  isCompeteEnabled,
   loadStoredProfile,
+  needsFirstTimeProfileSetup,
   saveStoredProfile
 } from './utils/profile';
 import {
@@ -264,7 +271,12 @@ export default function App() {
   // Modals, Profile, Cloud Sync & Full History State
   const [userProfile, setUserProfile] = useState<UserProfile>(() => loadStoredProfile());
   const [cloudSyncStatus, setCloudSyncStatus] = useState<string | null>(null);
-  const [isProfileOpen, setIsProfileOpen] = useState<boolean>(false);
+  const [isFirstTimeProfileSetup, setIsFirstTimeProfileSetup] = useState<boolean>(() =>
+    needsFirstTimeProfileSetup(loadStoredProfile())
+  );
+  const [isProfileOpen, setIsProfileOpen] = useState<boolean>(() =>
+    needsFirstTimeProfileSetup(loadStoredProfile())
+  );
   const [isCustomPassageOpen, setIsCustomPassageOpen] = useState<boolean>(false);
   const [lastResult, setLastResult] = useState<TestSessionResult | null>(null);
   const [isResultsOpen, setIsResultsOpen] = useState<boolean>(false);
@@ -340,79 +352,183 @@ export default function App() {
     };
   }, []);
 
-  // Reconcile an authenticated Firebase user immediately so login state never waits on or drops due to Firestore
-  const reconcileAuthenticatedUser = useCallback(async (fbUser: User) => {
-    const provider = resolveProviderKind(fbUser);
-    const immediateProfile = applyAuthenticatedUserToProfile(
-      fbUser,
-      latestDataRef.current.userProfile,
-      provider
-    );
-    setUserProfile(immediateProfile);
-    saveStoredProfile(immediateProfile);
-    setCloudSyncStatus('Syncing...');
-
-    try {
-      const cloud = await loadCloudUserData(fbUser.uid);
-      const snap = latestDataRef.current;
-
-      if (cloud && cloud.profile) {
-        const mergedProfile: UserProfile = {
-          ...cloud.profile,
-          uid: fbUser.uid,
-          isLoggedIn: true,
-          authProvider: provider,
-          name: cloud.profile.name || fbUser.displayName || immediateProfile.name,
-          email: fbUser.email || cloud.profile.email || immediateProfile.email,
-          photoURL: fbUser.photoURL || cloud.profile.photoURL,
-          useDefaultPhoto: false
-        };
-
-        // Merge cloud + local history & key stats without losing local offline runs
-        const mergedHistoryMap = new Map<string, HistoryRecord>();
-        for (const r of snap.historyRecords) mergedHistoryMap.set(r.id, r);
-        for (const r of cloud.historyRecords) mergedHistoryMap.set(r.id, { ...r, isUser: true });
-        const mergedHistory = Array.from(mergedHistoryMap.values()).sort(
-          (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
-        );
-
-        const mergedKeys = mergeKeyStatMaps(snap.keyStats, cloud.keyStats);
-
-        setUserProfile(mergedProfile);
-        saveStoredProfile(mergedProfile);
-        setHistoryRecords(mergedHistory);
-        saveStoredHistory(mergedHistory);
-        setKeyStats(mergedKeys);
-        saveStoredKeyStats(mergedKeys);
-        setCloudSyncStatus('Synced with cloud');
+  const syncToCloudIfConnected = useCallback(
+    async (
+      profileToSave: UserProfile,
+      historyToSave: HistoryRecord[],
+      keyStatsToSave: Record<string, PersistentKeyStat>,
+      latestRun?: HistoryRecord,
+      streakToSave?: DailyStreakState,
+      syncAllDifficulties = false
+    ) => {
+      // Keep local multi-user published leaderboard updated for both local and cloud accounts
+      if (isCompeteEnabled(profileToSave)) {
+        publishUserToLocalLeaderboard(profileToSave, historyToSave);
       } else {
-        // Brand new cloud user: seed cloud doc from fresh Level 1 or current profile
-        const nextProfile: UserProfile = {
-          ...createFreshLevelOneProfile(
-            fbUser.displayName || fbUser.email?.split('@')[0] || immediateProfile.name,
-            fbUser.email || immediateProfile.email,
-            snap.userProfile.avatarColor || 'cyan'
-          ),
-          uid: fbUser.uid,
-          isLoggedIn: true,
-          authProvider: provider,
-          photoURL: fbUser.photoURL || undefined,
-          competeOnLeaderboard: Boolean(snap.userProfile.competeOnLeaderboard)
-        };
-        setUserProfile(nextProfile);
-        saveStoredProfile(nextProfile);
-        await saveCloudUserData(fbUser.uid, {
-          profile: nextProfile,
-          historyRecords: snap.historyRecords,
-          keyStats: snap.keyStats
-        });
-        setCloudSyncStatus('Cloud profile created');
+        removeUserFromLocalLeaderboard(profileToSave);
       }
-    } catch {
-      // Keep the authenticated profile active even if Firestore is offline or unreachable
-      setCloudSyncStatus('Signed in (cloud sync paused)');
-    }
-  }, []);
+
+      if (!isFirebaseConfigured || !profileToSave.uid) return;
+      setCloudSyncStatus('Auto-syncing...');
+      try {
+        await saveCloudUserData(profileToSave.uid, {
+          profile: profileToSave,
+          historyRecords: historyToSave,
+          keyStats: keyStatsToSave,
+          dailyStreak: streakToSave ?? latestDataRef.current.dailyStreak
+        });
+        if (isCompeteEnabled(profileToSave)) {
+          if (syncAllDifficulties) {
+            await syncAllBestLeaderboardEntries(profileToSave.uid, profileToSave, historyToSave);
+          } else if (latestRun) {
+            await submitGlobalLeaderboardEntry(profileToSave.uid, profileToSave, latestRun);
+          }
+        } else {
+          await removeUserLeaderboardEntries(profileToSave.uid);
+        }
+        setCloudSyncStatus('Auto-sync active · Synced just now');
+      } catch {
+        setCloudSyncStatus('Auto-sync will retry automatically');
+      }
+    },
+    []
+  );
+
+  // Reconcile an authenticated Firebase user immediately so login state never waits on or drops due to Firestore
+  const reconcileAuthenticatedUser = useCallback(
+    async (fbUser: User): Promise<{ isFirstTime: boolean }> => {
+      const provider = resolveProviderKind(fbUser);
+      const immediateProfile = applyAuthenticatedUserToProfile(
+        fbUser,
+        latestDataRef.current.userProfile,
+        provider
+      );
+      setUserProfile(immediateProfile);
+      saveStoredProfile(immediateProfile);
+      setCloudSyncStatus('Auto-syncing...');
+
+      try {
+        const cloud = await loadCloudUserData(fbUser.uid);
+        const snap = latestDataRef.current;
+
+        if (cloud && cloud.profile) {
+          const isFirstTime = cloud.profile.profileCompleted === false;
+          const mergedProfile: UserProfile = {
+            ...cloud.profile,
+            uid: fbUser.uid,
+            isLoggedIn: true,
+            authProvider: provider,
+            name: cloud.profile.name || fbUser.displayName || immediateProfile.name,
+            email: fbUser.email || cloud.profile.email || immediateProfile.email,
+            photoURL: fbUser.photoURL || cloud.profile.photoURL,
+            competeOnLeaderboard: isCompeteEnabled(cloud.profile),
+            profileCompleted: cloud.profile.profileCompleted ?? true,
+            useDefaultPhoto: false
+          };
+
+          // Merge cloud + local history & key stats without losing local offline runs
+          const mergedHistoryMap = new Map<string, HistoryRecord>();
+          for (const r of snap.historyRecords) mergedHistoryMap.set(r.id, r);
+          for (const r of cloud.historyRecords) mergedHistoryMap.set(r.id, { ...r, isUser: true });
+          const mergedHistory = Array.from(mergedHistoryMap.values()).sort(
+            (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
+          );
+
+          const mergedKeys = mergeKeyStatMaps(snap.keyStats, cloud.keyStats);
+
+          const mergedStreak: DailyStreakState = cloud.dailyStreak
+            ? {
+                currentStreak: Math.max(
+                  snap.dailyStreak.currentStreak,
+                  cloud.dailyStreak.currentStreak || 0
+                ),
+                bestStreak: Math.max(snap.dailyStreak.bestStreak, cloud.dailyStreak.bestStreak || 0),
+                lastCompletedDate:
+                  snap.dailyStreak.lastCompletedDate && cloud.dailyStreak.lastCompletedDate
+                    ? snap.dailyStreak.lastCompletedDate >= cloud.dailyStreak.lastCompletedDate
+                      ? snap.dailyStreak.lastCompletedDate
+                      : cloud.dailyStreak.lastCompletedDate
+                    : snap.dailyStreak.lastCompletedDate || cloud.dailyStreak.lastCompletedDate || null,
+                completedDates: Array.from(
+                  new Set([
+                    ...(snap.dailyStreak.completedDates || []),
+                    ...(cloud.dailyStreak.completedDates || [])
+                  ])
+                )
+                  .sort()
+                  .slice(-60)
+              }
+            : snap.dailyStreak;
+
+          setUserProfile(mergedProfile);
+          saveStoredProfile(mergedProfile);
+          setHistoryRecords(mergedHistory);
+          saveStoredHistory(mergedHistory);
+          setKeyStats(mergedKeys);
+          saveStoredKeyStats(mergedKeys);
+          setDailyStreak(mergedStreak);
+          saveStoredDailyStreak(mergedStreak);
+
+          if (isFirstTime) {
+            setIsFirstTimeProfileSetup(true);
+            setIsProfileOpen(true);
+          } else {
+            setIsFirstTimeProfileSetup(false);
+          }
+
+          // Auto-sync merged state back to cloud and publish all personal bests to Global Leaderboard
+          await syncToCloudIfConnected(
+            mergedProfile,
+            mergedHistory,
+            mergedKeys,
+            undefined,
+            mergedStreak,
+            true
+          );
+          return { isFirstTime };
+        } else {
+          // Brand new cloud user: prompt for profile details on first login & enable Global Leaderboard by default
+          const nextProfile: UserProfile = {
+            ...createFreshLevelOneProfile(
+              fbUser.displayName || fbUser.email?.split('@')[0] || immediateProfile.name,
+              fbUser.email || immediateProfile.email,
+              snap.userProfile.avatarColor || 'cyan'
+            ),
+            uid: fbUser.uid,
+            isLoggedIn: true,
+            authProvider: provider,
+            photoURL: fbUser.photoURL || undefined,
+            competeOnLeaderboard: true,
+            profileCompleted: false
+          };
+          setUserProfile(nextProfile);
+          saveStoredProfile(nextProfile);
+          setIsFirstTimeProfileSetup(true);
+          setIsProfileOpen(true);
+
+          await syncToCloudIfConnected(
+            nextProfile,
+            snap.historyRecords,
+            snap.keyStats,
+            undefined,
+            snap.dailyStreak,
+            true
+          );
+          return { isFirstTime: true };
+        }
+      } catch {
+        // Keep the authenticated profile active even if Firestore is offline or unreachable
+        setCloudSyncStatus('Auto-sync active (waiting for connection)');
+        const isFirstTime = immediateProfile.profileCompleted === false;
+        if (isFirstTime) {
+          setIsFirstTimeProfileSetup(true);
+          setIsProfileOpen(true);
+        }
+        return { isFirstTime };
+      }
+    },
+    [syncToCloudIfConnected]
+  );
 
   // Firebase Auth subscription (no-op unless VITE_FIREBASE_* env vars are provided)
   useEffect(() => {
@@ -434,9 +550,10 @@ export default function App() {
           sawActiveFirebaseSession = false;
           setUserProfile(DEFAULT_GUEST_PROFILE);
           saveStoredProfile(DEFAULT_GUEST_PROFILE);
+          setIsFirstTimeProfileSetup(false);
           setCloudSyncStatus(null);
         } else if (latestDataRef.current.userProfile.uid) {
-          setCloudSyncStatus('Signed in locally');
+          setCloudSyncStatus('Auto-sync active');
         }
         return;
       }
@@ -447,31 +564,36 @@ export default function App() {
     return () => unsubscribe();
   }, [reconcileAuthenticatedUser]);
 
-  const syncToCloudIfConnected = useCallback(
-    async (
-      profileToSave: UserProfile,
-      historyToSave: HistoryRecord[],
-      keyStatsToSave: Record<string, PersistentKeyStat>,
-      latestRun?: HistoryRecord
-    ) => {
-      if (!isFirebaseConfigured || !profileToSave.uid) return;
-      setCloudSyncStatus('Syncing...');
-      try {
-        await saveCloudUserData(profileToSave.uid, {
-          profile: profileToSave,
-          historyRecords: historyToSave,
-          keyStats: keyStatsToSave
-        });
-        if (latestRun && profileToSave.competeOnLeaderboard) {
-          await submitGlobalLeaderboardEntry(profileToSave.uid, profileToSave, latestRun);
-        }
-        setCloudSyncStatus('Synced just now');
-      } catch {
-        setCloudSyncStatus('Sync retry needed');
+  // Keep auto-sync continuously active whenever a logged-in user reconnects or returns to the tab
+  useEffect(() => {
+    if (!isFirebaseConfigured || !userProfile.uid) return;
+
+    const triggerAutoSync = () => {
+      const snap = latestDataRef.current;
+      if (!snap.userProfile.uid) return;
+      void syncToCloudIfConnected(
+        snap.userProfile,
+        snap.historyRecords,
+        snap.keyStats,
+        undefined,
+        snap.dailyStreak,
+        true
+      );
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerAutoSync();
       }
-    },
-    []
-  );
+    };
+
+    window.addEventListener('online', triggerAutoSync);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('online', triggerAutoSync);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [syncToCloudIfConnected, userProfile.uid]);
 
   // Derived Live Telemetry & Ghost Pacer WPM
   const elapsedSec =
@@ -640,13 +762,14 @@ export default function App() {
       setKeyStats(nextKeyStats);
       saveStoredKeyStats(nextKeyStats);
 
+      let nextStreak = snap.dailyStreak;
       if (telemetryRef.current.testFormat === 'daily') {
-        const nextStreak = recordDailyCompletion(snap.dailyStreak);
+        nextStreak = recordDailyCompletion(snap.dailyStreak);
         setDailyStreak(nextStreak);
         saveStoredDailyStreak(nextStreak);
       }
 
-      void syncToCloudIfConnected(nextProfile, nextHistory, nextKeyStats, record);
+      void syncToCloudIfConnected(nextProfile, nextHistory, nextKeyStats, record, nextStreak, false);
     }
   }, [buildSessionResult, syncToCloudIfConnected]);
 
@@ -905,7 +1028,15 @@ export default function App() {
     setKeyStats({});
     saveStoredKeyStats({});
     setStatusMessage('Per-key heatmap history cleared · New keystrokes will rebuild metrics');
-  }, []);
+    void syncToCloudIfConnected(
+      latestDataRef.current.userProfile,
+      latestDataRef.current.historyRecords,
+      {},
+      undefined,
+      latestDataRef.current.dailyStreak,
+      false
+    );
+  }, [syncToCloudIfConnected]);
 
   const handleCycleSwitchProfile = () => {
     const idx = SWITCH_PROFILE_ORDER.indexOf(switchProfile);
@@ -1316,41 +1447,64 @@ export default function App() {
     setIsResultsOpen(true);
   }, []);
 
-  const handleDeleteHistoryRecord = useCallback((recordId: string) => {
-    setHistoryRecords((prev) => {
-      const next = removeHistoryRecord(prev, recordId);
-      saveStoredHistory(next);
-      return next;
-    });
-  }, []);
+  const handleDeleteHistoryRecord = useCallback(
+    (recordId: string) => {
+      setHistoryRecords((prev) => {
+        const next = removeHistoryRecord(prev, recordId);
+        saveStoredHistory(next);
+        void syncToCloudIfConnected(
+          latestDataRef.current.userProfile,
+          next,
+          latestDataRef.current.keyStats,
+          undefined,
+          latestDataRef.current.dailyStreak,
+          true
+        );
+        return next;
+      });
+    },
+    [syncToCloudIfConnected]
+  );
 
   const handleClearUserHistory = useCallback(() => {
     setHistoryRecords(() => {
       saveStoredHistory([]);
+      void syncToCloudIfConnected(
+        latestDataRef.current.userProfile,
+        [],
+        latestDataRef.current.keyStats,
+        undefined,
+        latestDataRef.current.dailyStreak,
+        false
+      );
       return [];
     });
-  }, []);
+  }, [syncToCloudIfConnected]);
 
   const handleSaveProfile = useCallback(
     (nextProfile: UserProfile) => {
-      setUserProfile(nextProfile);
-      saveStoredProfile(nextProfile);
-      const rank = getRankTitleForLevel(nextProfile.level);
+      const normalizedProfile: UserProfile = {
+        ...nextProfile,
+        competeOnLeaderboard: isCompeteEnabled(nextProfile),
+        profileCompleted: nextProfile.isLoggedIn ? true : nextProfile.profileCompleted
+      };
+      setUserProfile(normalizedProfile);
+      saveStoredProfile(normalizedProfile);
+      setIsFirstTimeProfileSetup(false);
+      const rank = getRankTitleForLevel(normalizedProfile.level);
       setStatusMessage(
-        nextProfile.isLoggedIn
-          ? `Signed in as ${nextProfile.name} · Lvl ${nextProfile.level} ${rank}`
-          : `Switched to guest profile · ${nextProfile.name}`
+        normalizedProfile.isLoggedIn
+          ? `Signed in as ${normalizedProfile.name} · Lvl ${normalizedProfile.level} ${rank}`
+          : `Switched to guest profile · ${normalizedProfile.name}`
       );
-      if (nextProfile.uid && isFirebaseConfigured) {
-        void syncToCloudIfConnected(
-          nextProfile,
-          latestDataRef.current.historyRecords,
-          latestDataRef.current.keyStats
-        );
-        if (!nextProfile.competeOnLeaderboard) {
-          void removeUserLeaderboardEntries(nextProfile.uid);
-        }
-      }
+      void syncToCloudIfConnected(
+        normalizedProfile,
+        latestDataRef.current.historyRecords,
+        latestDataRef.current.keyStats,
+        undefined,
+        latestDataRef.current.dailyStreak,
+        true
+      );
     },
     [syncToCloudIfConnected]
   );
@@ -1361,26 +1515,27 @@ export default function App() {
     }
     setUserProfile(DEFAULT_GUEST_PROFILE);
     saveStoredProfile(DEFAULT_GUEST_PROFILE);
+    setIsFirstTimeProfileSetup(false);
     setCloudSyncStatus(null);
     setStatusMessage('Logged out · Continuing in guest mode');
   }, []);
 
   const handleToggleCompete = useCallback(
     (enabled: boolean) => {
-      const updated: UserProfile = { ...latestDataRef.current.userProfile, competeOnLeaderboard: enabled };
+      const updated: UserProfile = {
+        ...latestDataRef.current.userProfile,
+        competeOnLeaderboard: enabled
+      };
       setUserProfile(updated);
       saveStoredProfile(updated);
-      if (updated.uid && isFirebaseConfigured) {
-        if (!enabled) {
-          void removeUserLeaderboardEntries(updated.uid);
-        } else {
-          void syncToCloudIfConnected(
-            updated,
-            latestDataRef.current.historyRecords,
-            latestDataRef.current.keyStats
-          );
-        }
-      }
+      void syncToCloudIfConnected(
+        updated,
+        latestDataRef.current.historyRecords,
+        latestDataRef.current.keyStats,
+        undefined,
+        latestDataRef.current.dailyStreak,
+        enabled
+      );
     },
     [syncToCloudIfConnected]
   );
@@ -1429,7 +1584,14 @@ export default function App() {
       setStatusMessage(
         `Backup imported · ${merged.profile.name} (Lvl ${merged.profile.level}) ready`
       );
-      void syncToCloudIfConnected(merged.profile, merged.historyRecords, merged.keyStats);
+      void syncToCloudIfConnected(
+        merged.profile,
+        merged.historyRecords,
+        merged.keyStats,
+        undefined,
+        latestDataRef.current.dailyStreak,
+        true
+      );
     },
     [syncToCloudIfConnected]
   );
@@ -1641,15 +1803,19 @@ export default function App() {
           keyStats={keyStats}
           cloudSyncStatus={cloudSyncStatus}
           dailyStreak={dailyStreak}
+          isFirstTimeSetup={isFirstTimeProfileSetup}
           onSaveProfile={handleSaveProfile}
-          onAuthSuccess={(fbUser) => void reconcileAuthenticatedUser(fbUser)}
+          onAuthSuccess={(fbUser) => reconcileAuthenticatedUser(fbUser)}
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
           onTriggerCloudSync={() =>
             syncToCloudIfConnected(
               latestDataRef.current.userProfile,
               latestDataRef.current.historyRecords,
-              latestDataRef.current.keyStats
+              latestDataRef.current.keyStats,
+              undefined,
+              latestDataRef.current.dailyStreak,
+              true
             )
           }
           onClose={() => setIsProfileOpen(false)}

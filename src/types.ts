@@ -152,6 +152,7 @@ export interface UserProfile {
   avatarColor: string;
   useDefaultPhoto: boolean;
   competeOnLeaderboard?: boolean;
+  profileCompleted?: boolean;
   createdAt: string;
 }
 

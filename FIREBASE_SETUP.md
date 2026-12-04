@@ -28,9 +28,7 @@ Go to **Authentication → Settings → Authorized domains** → **Add domain**:
 ## 4. Create Firestore Database & Security Rules
 1. Go to **Build → Firestore Database → Create database** → choose a region → start in **Production mode**.
 2. Open the **Rules** tab, paste the contents of `firestore.rules` from this repository, and click **Publish**.
-3. Create the composite index for the Global Leaderboard (or click the auto-generated link Firebase logs on first query):
-   - Collection ID: `leaderboard`
-   - Fields: `difficulty` (**Ascending**), `wpm` (**Descending**), `accuracy` (**Descending**)
+3. No manual composite index is required — the Global Leaderboard uses Firestore's built-in single-field index automatically.
 
 ## 5. Add Your Config to Local `.env` & GitHub Pages Secrets
 ### Local Development

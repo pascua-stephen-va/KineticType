@@ -26,7 +26,9 @@ import {
   DEFAULT_GUEST_PROFILE,
   getInitials,
   getRankTitleForLevel,
-  getXpForNextLevel
+  getXpForNextLevel,
+  isCompeteEnabled,
+  needsFirstTimeProfileSetup
 } from '../utils/profile';
 
 type ProfileTab = 'cloud' | 'edit' | 'backup';
@@ -38,8 +40,9 @@ interface ProfileModalProps {
   keyStats: Record<string, PersistentKeyStat>;
   cloudSyncStatus: string | null;
   dailyStreak?: DailyStreakState;
+  isFirstTimeSetup?: boolean;
   onSaveProfile: (nextProfile: UserProfile) => void;
-  onAuthSuccess?: (user: User) => void;
+  onAuthSuccess?: (user: User) => Promise<{ isFirstTime: boolean } | void> | void;
   onExportBackup: () => void;
   onImportBackup: (bundle: KineticTypeBackupBundle, strategy: 'merge' | 'replace') => void;
   onTriggerCloudSync: () => Promise<void>;
@@ -53,6 +56,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   keyStats,
   cloudSyncStatus,
   dailyStreak,
+  isFirstTimeSetup = false,
   onSaveProfile,
   onAuthSuccess,
   onExportBackup,
@@ -62,13 +66,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<ProfileTab>('cloud');
   const [showLinkCloudForm, setShowLinkCloudForm] = useState<boolean>(false);
+  const [showFirstTimeBanner, setShowFirstTimeBanner] = useState<boolean>(false);
 
   // Local profile edit state
   const [name, setName] = useState<string>(profile.name);
   const [email, setEmail] = useState<string>(profile.email);
   const [avatarColor, setAvatarColor] = useState<string>(profile.avatarColor || 'cyan');
   const [competeOnLeaderboard, setCompeteOnLeaderboard] = useState<boolean>(
-    Boolean(profile.competeOnLeaderboard)
+    isCompeteEnabled(profile)
   );
   const [startAtLevelOne, setStartAtLevelOne] = useState<boolean>(false);
 
@@ -93,6 +98,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     profile.isLoggedIn || profile.uid || liveFirebaseUser
   );
   const isCloudAuthenticated = Boolean(profile.uid || liveFirebaseUser);
+  const requiresFirstTimeDetails = Boolean(isFirstTimeSetup || needsFirstTimeProfileSetup(profile));
   const displayAccountName =
     (profile.isLoggedIn ? profile.name : '') ||
     liveFirebaseUser?.displayName ||
@@ -103,17 +109,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
-      setActiveTab('cloud');
+      setActiveTab(requiresFirstTimeDetails ? 'edit' : 'cloud');
+      setShowFirstTimeBanner(requiresFirstTimeDetails);
       setShowLinkCloudForm(false);
       setName(isEffectivelyLoggedIn ? displayAccountName : '');
       setEmail(displayAccountEmail);
       setAvatarColor(profile.avatarColor || 'cyan');
-      setCompeteOnLeaderboard(Boolean(profile.competeOnLeaderboard));
+      setCompeteOnLeaderboard(isCompeteEnabled(profile));
       setStartAtLevelOne(false);
       setAuthPassword('');
       setStatusFeedback(null);
       if (liveFirebaseUser && (!profile.isLoggedIn || !profile.uid) && onAuthSuccess) {
-        onAuthSuccess(liveFirebaseUser);
+        void onAuthSuccess(liveFirebaseUser);
       }
     }
     wasOpenRef.current = isOpen;
@@ -124,11 +131,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     isOpen,
     liveFirebaseUser,
     onAuthSuccess,
-    profile.avatarColor,
-    profile.competeOnLeaderboard,
-    profile.isLoggedIn,
-    profile.uid
+    profile,
+    requiresFirstTimeDetails
   ]);
+
+  // If first-time setup activates while modal is already open (e.g. right after Sign-In finishes),
+  // switch smoothly to Profile Details and pre-fill the user's info.
+  useEffect(() => {
+    if (isOpen && requiresFirstTimeDetails) {
+      setActiveTab('edit');
+      setShowFirstTimeBanner(true);
+      setName((prev) => prev.trim() || (displayAccountName !== 'Guest' ? displayAccountName : ''));
+      setEmail((prev) => prev.trim() || displayAccountEmail);
+      setCompeteOnLeaderboard(isCompeteEnabled(profile));
+    }
+  }, [displayAccountEmail, displayAccountName, isOpen, profile, requiresFirstTimeDetails]);
 
   const handleSaveDetails = (e: React.FormEvent) => {
     e.preventDefault();
@@ -147,8 +164,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         ...fresh,
         uid: profile.uid,
         authProvider: profile.authProvider ?? 'local',
-        competeOnLeaderboard
+        photoURL: profile.photoURL,
+        competeOnLeaderboard,
+        profileCompleted: true
       });
+      setShowFirstTimeBanner(false);
       onClose();
       return;
     }
@@ -160,8 +180,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       email: email.trim(),
       avatarColor,
       competeOnLeaderboard,
+      profileCompleted: true,
       useDefaultPhoto: false
     });
+    setShowFirstTimeBanner(false);
     onClose();
   };
 
@@ -178,12 +200,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setStatusFeedback(null);
     try {
       const signedInUser = await signInWithGoogle();
-      onAuthSuccess?.(signedInUser);
-      setStatusFeedback({
-        kind: 'success',
-        text: 'Signed in with Google. Syncing your cloud progress...'
-      });
-      setTimeout(() => onClose(), 650);
+      const outcome = await onAuthSuccess?.(signedInUser);
+      if (outcome?.isFirstTime) {
+        setName(signedInUser.displayName || signedInUser.email?.split('@')[0] || '');
+        setEmail(signedInUser.email || '');
+        setCompeteOnLeaderboard(true);
+        setShowFirstTimeBanner(true);
+        setActiveTab('edit');
+        setStatusFeedback({
+          kind: 'info',
+          text: 'Signed in with Google! Confirm your profile details below to finish setup.'
+        });
+      } else {
+        setStatusFeedback({
+          kind: 'success',
+          text: 'Signed in with Google. Auto-sync is active!'
+        });
+        setTimeout(() => onClose(), 650);
+      }
     } catch (err) {
       setStatusFeedback({ kind: 'error', text: formatFirebaseAuthError(err) });
     } finally {
@@ -222,15 +256,26 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         emailAuthMode === 'signup'
           ? await signUpWithEmail(authName.trim(), authEmail.trim(), authPassword)
           : await signInWithEmail(authEmail.trim(), authPassword);
-      onAuthSuccess?.(signedInUser);
-      setStatusFeedback({
-        kind: 'success',
-        text:
-          emailAuthMode === 'signup'
-            ? 'Account created and synced to cloud.'
-            : 'Signed in! Loading your cloud profile...'
-      });
-      setTimeout(() => onClose(), 650);
+      const outcome = await onAuthSuccess?.(signedInUser);
+      if (outcome?.isFirstTime || emailAuthMode === 'signup') {
+        setName(
+          authName.trim() || signedInUser.displayName || signedInUser.email?.split('@')[0] || ''
+        );
+        setEmail(signedInUser.email || authEmail.trim());
+        setCompeteOnLeaderboard(true);
+        setShowFirstTimeBanner(true);
+        setActiveTab('edit');
+        setStatusFeedback({
+          kind: 'info',
+          text: 'Account connected! Review your profile details below to complete setup.'
+        });
+      } else {
+        setStatusFeedback({
+          kind: 'success',
+          text: 'Signed in! Auto-sync is active.'
+        });
+        setTimeout(() => onClose(), 650);
+      }
     } catch (err) {
       setStatusFeedback({ kind: 'error', text: formatFirebaseAuthError(err) });
     } finally {
@@ -381,7 +426,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   />
                 </div>
                 <div className="text-[10px] font-mono text-on-surface-variant text-right mt-1 tabular-nums">
-                  {profile.competeOnLeaderboard ? 'Leaderboard: Opted In' : 'Private Profile'}
+                  {isCompeteEnabled(profile) ? 'Leaderboard: Competing' : 'Private Profile'}
                 </div>
               </div>
             </div>
@@ -479,15 +524,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         <div className="min-w-0">
                           <div className="text-xs font-mono uppercase tracking-wider text-secondary font-bold">
                             {isCloudAuthenticated
-                              ? `Logged In · Cloud Sync Active (${profile.authProvider ?? 'Firebase'})`
-                              : 'Logged In · Local Profile Active'}
+                              ? `Logged In · Auto-Sync Always Active (${profile.authProvider ?? 'Firebase'})`
+                              : 'Logged In · Local Profile Auto-Save Active'}
                           </div>
                           <div className="text-sm font-semibold text-on-surface mt-0.5 truncate">
                             {displayAccountName}
                           </div>
                           <div className="text-xs text-on-surface-variant mt-0.5 truncate">
                             {displayAccountEmail || 'Local browser session'}
-                            {isCloudAuthenticated && cloudSyncStatus ? ` · ${cloudSyncStatus}` : ''}
+                            {isCloudAuthenticated
+                              ? ` · ${cloudSyncStatus || 'Auto-sync active'}`
+                              : ''}
                           </div>
                         </div>
                       </div>
@@ -626,6 +673,29 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {/* TAB 2: PROFILE DETAILS & LEADERBOARD OPT-IN */}
             {activeTab === 'edit' && (
               <form onSubmit={handleSaveDetails} className="flex flex-col gap-4">
+                {showFirstTimeBanner && (
+                  <div
+                    data-testid="first-time-profile-banner"
+                    className="p-3.5 rounded-xl bg-primary/10 border border-primary/40 flex items-start gap-2.5 text-xs"
+                  >
+                    <span
+                      className="material-symbols-outlined text-[18px] text-primary shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    >
+                      waving_hand
+                    </span>
+                    <div className="flex flex-col gap-0.5">
+                      <span className="font-semibold text-on-surface">
+                        Welcome! Complete Your Profile Details
+                      </span>
+                      <span className="text-on-surface-variant leading-relaxed">
+                        Set your display name and badge accent for your account and the Global
+                        Leaderboard. Cloud auto-sync is always active once you are signed in.
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="flex flex-col gap-1.5">
                     <label

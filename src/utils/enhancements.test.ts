@@ -10,8 +10,18 @@ import {
   KEYBOARD_PRESETS,
   resolveNextGuideCodes
 } from './keyboardLayout';
+import {
+  mergeLeaderboardEntries,
+  selectBestRunsByDifficulty
+} from './leaderboard';
 import { createMistakeTracker, recordTypingMistake, summarizeMistakes } from './mistakes';
-import { applyAuthenticatedUserToProfile, DEFAULT_GUEST_PROFILE } from './profile';
+import {
+  applyAuthenticatedUserToProfile,
+  createFreshLevelOneProfile,
+  DEFAULT_GUEST_PROFILE,
+  isCompeteEnabled,
+  needsFirstTimeProfileSetup
+} from './profile';
 import {
   DEFAULT_DAILY_STREAK,
   getActiveDailyStreakCount,
@@ -19,7 +29,7 @@ import {
   recordDailyCompletion
 } from './streak';
 import { buildWeakKeysDrillPassage, selectWeakKeys } from './weakKeys';
-import { PersistentKeyStat } from '../types';
+import { GlobalLeaderboardEntry, HistoryRecord, PersistentKeyStat } from '../types';
 
 test('applyAuthenticatedUserToProfile immediately marks user as logged in even before Firestore sync', () => {
   const reconciled = applyAuthenticatedUserToProfile(
@@ -138,3 +148,135 @@ test('quote and exact word-count passage builders produce expected word counts',
   const exact50 = buildExactWordCountPassage('hard', 1, 50);
   assert.equal(exact50.split(' ').length, 50);
 });
+
+test('competeOnLeaderboard defaults to enabled and first-time login triggers profile setup check', () => {
+  assert.equal(isCompeteEnabled(DEFAULT_GUEST_PROFILE), true);
+
+  const fresh = createFreshLevelOneProfile('Maya Lin', 'maya@example.com');
+  assert.equal(fresh.competeOnLeaderboard, true);
+  assert.equal(isCompeteEnabled(fresh), true);
+
+  const newCloudUser = {
+    ...fresh,
+    uid: 'uid-new-1',
+    profileCompleted: false
+  };
+  assert.equal(needsFirstTimeProfileSetup(newCloudUser), true);
+  assert.equal(needsFirstTimeProfileSetup({ ...newCloudUser, profileCompleted: true }), false);
+
+  const optedOut = { ...newCloudUser, competeOnLeaderboard: false };
+  assert.equal(isCompeteEnabled(optedOut), false);
+});
+
+test('selectBestRunsByDifficulty and mergeLeaderboardEntries publish all other users alongside current user', () => {
+  const profile = {
+    ...createFreshLevelOneProfile('Stephen P.', 'stephen@example.com', 'cyan'),
+    uid: 'uid-stephen',
+    level: 5
+  };
+
+  const history: HistoryRecord[] = [
+    {
+      id: 'run-1',
+      name: 'Stephen P.',
+      wpm: 84,
+      cpm: 420,
+      accuracy: 97,
+      consistency: 93,
+      correctChars: 420,
+      errorChars: 12,
+      totalTypedChars: 432,
+      difficulty: 'medium',
+      mode: 'benchmark',
+      durationSec: 60,
+      elapsedSec: 60,
+      osLayout: 'win',
+      completedAt: '2026-12-04T01:00:00.000Z',
+      isUser: true
+    },
+    {
+      id: 'run-2',
+      name: 'Stephen P.',
+      wpm: 96,
+      cpm: 480,
+      accuracy: 99,
+      consistency: 95,
+      correctChars: 480,
+      errorChars: 4,
+      totalTypedChars: 484,
+      difficulty: 'medium',
+      mode: 'benchmark',
+      durationSec: 60,
+      elapsedSec: 60,
+      osLayout: 'win',
+      completedAt: '2026-12-04T02:00:00.000Z',
+      isUser: true
+    },
+    {
+      id: 'run-custom',
+      name: 'Stephen P.',
+      wpm: 140,
+      cpm: 700,
+      accuracy: 100,
+      consistency: 99,
+      correctChars: 300,
+      errorChars: 0,
+      totalTypedChars: 300,
+      difficulty: 'custom',
+      mode: 'benchmark',
+      durationSec: 30,
+      elapsedSec: 30,
+      osLayout: 'win',
+      completedAt: '2026-12-04T02:10:00.000Z',
+      isUser: true
+    }
+  ];
+
+  const bestMap = selectBestRunsByDifficulty(history);
+  assert.equal(bestMap.size, 1);
+  assert.equal(bestMap.get('medium')?.wpm, 96);
+
+  const otherUsers: GlobalLeaderboardEntry[] = [
+    {
+      id: 'uid-alice_medium',
+      uid: 'uid-alice',
+      name: 'Alice Chen',
+      level: 8,
+      avatarColor: 'emerald',
+      difficulty: 'medium',
+      wpm: 112,
+      accuracy: 99,
+      consistency: 96,
+      cpm: 560,
+      durationSec: 60,
+      completedAt: '2026-12-03T18:00:00.000Z',
+      source: 'cloud'
+    },
+    {
+      id: 'uid-marco_medium',
+      uid: 'uid-marco',
+      name: 'Marco Silva',
+      level: 4,
+      avatarColor: 'amber',
+      difficulty: 'medium',
+      wpm: 88,
+      accuracy: 98,
+      consistency: 92,
+      cpm: 440,
+      durationSec: 60,
+      completedAt: '2026-12-03T19:00:00.000Z',
+      source: 'cloud'
+    }
+  ];
+
+  const merged = mergeLeaderboardEntries(otherUsers, 'medium', profile, history);
+  assert.equal(merged.length, 3);
+  assert.equal(merged[0].name, 'Alice Chen');
+  assert.equal(merged[0].isCurrentUser, false);
+  assert.equal(merged[1].name, 'Stephen P.');
+  assert.equal(merged[1].wpm, 96);
+  assert.equal(merged[1].isCurrentUser, true);
+  assert.equal(merged[2].name, 'Marco Silva');
+  assert.equal(merged[2].isCurrentUser, false);
+});
+

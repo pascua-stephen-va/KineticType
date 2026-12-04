@@ -21,8 +21,7 @@ import {
   getDoc,
   getDocs,
   getFirestore,
-  limit,
-  orderBy,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -31,11 +30,18 @@ import {
 import {
   AuthProviderKind,
   CompetitiveDifficulty,
+  DailyStreakState,
   GlobalLeaderboardEntry,
   HistoryRecord,
   PersistentKeyStat,
   UserProfile
 } from '../types';
+import {
+  COMPETITIVE_DIFFICULTY_IDS,
+  selectBestRunsByDifficulty,
+  sortLeaderboardEntries
+} from '../utils/leaderboard';
+import { isCompeteEnabled } from '../utils/profile';
 
 const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
 
@@ -163,6 +169,13 @@ export interface CloudUserDocument {
   profile: UserProfile;
   historyRecords: HistoryRecord[];
   keyStats: Record<string, PersistentKeyStat>;
+  dailyStreak?: DailyStreakState;
+}
+
+function sanitizeDisplayName(name: string | undefined): string {
+  const trimmed = (name || '').trim();
+  if (trimmed.length >= 2) return trimmed.slice(0, 60);
+  return 'Typist';
 }
 
 export async function loadCloudUserData(uid: string): Promise<CloudUserDocument | null> {
@@ -177,7 +190,11 @@ export async function loadCloudUserData(uid: string): Promise<CloudUserDocument 
     keyStats:
       data.keyStats && typeof data.keyStats === 'object'
         ? (data.keyStats as Record<string, PersistentKeyStat>)
-        : {}
+        : {},
+    dailyStreak:
+      data.dailyStreak && typeof data.dailyStreak === 'object'
+        ? (data.dailyStreak as DailyStreakState)
+        : undefined
   };
 }
 
@@ -186,6 +203,7 @@ export async function saveCloudUserData(uid: string, payload: CloudUserDocument)
   if (!fb) return;
   // Cap stored user history to latest 100 runs to stay well within Firestore 1MB doc limit
   const trimmedHistory = payload.historyRecords.filter((r) => r.isUser).slice(0, 100);
+  const safeName = sanitizeDisplayName(payload.profile.name);
   await setDoc(
     doc(fb.db, 'users', uid),
     {
@@ -193,10 +211,13 @@ export async function saveCloudUserData(uid: string, payload: CloudUserDocument)
       profile: {
         ...payload.profile,
         uid,
-        isLoggedIn: true
+        name: safeName,
+        isLoggedIn: true,
+        competeOnLeaderboard: isCompeteEnabled(payload.profile)
       },
       historyRecords: trimmedHistory,
       keyStats: payload.keyStats,
+      ...(payload.dailyStreak ? { dailyStreak: payload.dailyStreak } : {}),
       updatedAt: serverTimestamp()
     },
     { merge: true }
@@ -209,34 +230,67 @@ export async function submitGlobalLeaderboardEntry(
   record: HistoryRecord
 ): Promise<boolean> {
   const fb = ensureFirebase();
-  if (!fb || !profile.competeOnLeaderboard) return false;
-  if (record.difficulty === 'custom') return false;
+  if (!fb || !isCompeteEnabled(profile)) return false;
+  if (!COMPETITIVE_DIFFICULTY_IDS.includes(record.difficulty as CompetitiveDifficulty)) {
+    return false;
+  }
 
   const difficulty = record.difficulty as CompetitiveDifficulty;
   const docId = `${uid}_${difficulty}`;
   const ref = doc(fb.db, 'leaderboard', docId);
   const existing = await getDoc(ref);
 
+  const safeName = sanitizeDisplayName(profile.name);
+  const safeLevel = Math.max(1, Math.min(999, Math.round(profile.level || 1)));
+  const safeAvatarColor = profile.avatarColor || 'cyan';
+  const nextWpm = Math.max(0, Math.min(350, Math.round(record.wpm)));
+  const nextAcc = Math.max(0, Math.min(100, Math.round(record.accuracy)));
+
   if (existing.exists()) {
     const prev = existing.data();
     const prevWpm = Number(prev.wpm) || 0;
     const prevAcc = Number(prev.accuracy) || 0;
-    if (record.wpm < prevWpm || (record.wpm === prevWpm && record.accuracy <= prevAcc)) {
+    const isNewBest = nextWpm > prevWpm || (nextWpm === prevWpm && nextAcc > prevAcc);
+
+    if (!isNewBest) {
+      // Keep the best score intact, while refreshing display name / level / avatarColor if updated
+      const metadataChanged =
+        prev.name !== safeName ||
+        Number(prev.level) !== safeLevel ||
+        prev.avatarColor !== safeAvatarColor;
+
+      if (metadataChanged) {
+        await setDoc(ref, {
+          uid,
+          name: safeName,
+          level: safeLevel,
+          avatarColor: safeAvatarColor,
+          difficulty,
+          wpm: Math.max(0, Math.min(350, Math.round(prevWpm))),
+          accuracy: Math.max(0, Math.min(100, Math.round(prevAcc))),
+          consistency: Math.max(0, Math.min(100, Number(prev.consistency) || 0)),
+          cpm: Math.max(0, Math.min(2000, Math.round(Number(prev.cpm) || 0))),
+          durationSec: Math.max(10, Math.min(3600, Math.round(Number(prev.durationSec) || 60))),
+          completedAt: String(prev.completedAt || record.completedAt),
+          updatedAt: serverTimestamp()
+        });
+        return true;
+      }
       return false;
     }
   }
 
   await setDoc(ref, {
     uid,
-    name: profile.name.slice(0, 60),
-    level: Math.max(1, Math.round(profile.level)),
-    avatarColor: profile.avatarColor || 'cyan',
+    name: safeName,
+    level: safeLevel,
+    avatarColor: safeAvatarColor,
     difficulty,
-    wpm: Math.max(0, Math.min(350, Math.round(record.wpm))),
-    accuracy: Math.max(0, Math.min(100, Math.round(record.accuracy))),
+    wpm: nextWpm,
+    accuracy: nextAcc,
     consistency: Math.max(0, Math.min(100, Number(record.consistency) || 0)),
     cpm: Math.max(0, Math.min(2000, Math.round(record.cpm))),
-    durationSec: Math.max(10, Math.min(3600, Math.round(record.durationSec))),
+    durationSec: Math.max(10, Math.min(3600, Math.round(record.durationSec || 60))),
     completedAt: record.completedAt,
     updatedAt: serverTimestamp()
   });
@@ -244,38 +298,101 @@ export async function submitGlobalLeaderboardEntry(
   return true;
 }
 
+/**
+ * Publishes or refreshes the user's personal best across every competitive difficulty
+ * (Easy, Medium, Hard, Extreme, Code Mode) so all opted-in users appear on the Global Leaderboard.
+ */
+export async function syncAllBestLeaderboardEntries(
+  uid: string,
+  profile: UserProfile,
+  historyRecords: HistoryRecord[]
+): Promise<number> {
+  const fb = ensureFirebase();
+  if (!fb) return 0;
+  if (!isCompeteEnabled(profile)) {
+    await removeUserLeaderboardEntries(uid);
+    return 0;
+  }
+
+  const bestByDiff = selectBestRunsByDifficulty(historyRecords);
+  const safeName = sanitizeDisplayName(profile.name);
+  const safeLevel = Math.max(1, Math.min(999, Math.round(profile.level || 1)));
+  const safeAvatarColor = profile.avatarColor || 'cyan';
+
+  let updatedCount = 0;
+
+  await Promise.all(
+    COMPETITIVE_DIFFICULTY_IDS.map(async (diff) => {
+      const record = bestByDiff.get(diff);
+      if (record) {
+        const didUpdate = await submitGlobalLeaderboardEntry(uid, profile, record).catch(() => false);
+        if (didUpdate) updatedCount += 1;
+        return;
+      }
+
+      // If no local record for this difficulty, still refresh profile name/level on any existing cloud entry
+      try {
+        const ref = doc(fb.db, 'leaderboard', `${uid}_${diff}`);
+        const existing = await getDoc(ref);
+        if (!existing.exists()) return;
+        const prev = existing.data();
+        if (
+          prev.name !== safeName ||
+          Number(prev.level) !== safeLevel ||
+          prev.avatarColor !== safeAvatarColor
+        ) {
+          await setDoc(ref, {
+            uid,
+            name: safeName,
+            level: safeLevel,
+            avatarColor: safeAvatarColor,
+            difficulty: diff,
+            wpm: Math.max(0, Math.min(350, Math.round(Number(prev.wpm) || 0))),
+            accuracy: Math.max(0, Math.min(100, Math.round(Number(prev.accuracy) || 0))),
+            consistency: Math.max(0, Math.min(100, Number(prev.consistency) || 0)),
+            cpm: Math.max(0, Math.min(2000, Math.round(Number(prev.cpm) || 0))),
+            durationSec: Math.max(10, Math.min(3600, Math.round(Number(prev.durationSec) || 60))),
+            completedAt: String(prev.completedAt || new Date().toISOString()),
+            updatedAt: serverTimestamp()
+          });
+          updatedCount += 1;
+        }
+      } catch {
+        // ignore per-difficulty refresh errors
+      }
+    })
+  );
+
+  return updatedCount;
+}
+
 export async function removeUserLeaderboardEntries(uid: string): Promise<void> {
   const fb = ensureFirebase();
   if (!fb) return;
-  const difficulties: CompetitiveDifficulty[] = ['easy', 'medium', 'hard', 'extreme', 'code'];
   await Promise.all(
-    difficulties.map((diff) =>
+    COMPETITIVE_DIFFICULTY_IDS.map((diff) =>
       deleteDoc(doc(fb.db, 'leaderboard', `${uid}_${diff}`)).catch(() => undefined)
     )
   );
 }
 
-export async function fetchGlobalLeaderboardByDifficulty(
+function mapLeaderboardSnapshotDocs(
+  docs: { id: string; data: () => Record<string, unknown> }[],
   difficulty: CompetitiveDifficulty,
   currentUid?: string
-): Promise<GlobalLeaderboardEntry[]> {
-  const fb = ensureFirebase();
-  if (!fb) return [];
-
-  const q = query(
-    collection(fb.db, 'leaderboard'),
-    where('difficulty', '==', difficulty),
-    orderBy('wpm', 'desc'),
-    orderBy('accuracy', 'desc'),
-    limit(50)
-  );
-
-  const snapshot = await getDocs(q);
-  return snapshot.docs.map((snap) => {
+): GlobalLeaderboardEntry[] {
+  const byUid = new Map<string, GlobalLeaderboardEntry>();
+  for (const snap of docs) {
     const d = snap.data();
-    return {
+    const rawDiff = String(d.difficulty || '');
+    const normalizedDiff =
+      rawDiff === 'symbols' || rawDiff === 'numbers' ? 'extreme' : rawDiff;
+    if (normalizedDiff !== difficulty) continue;
+
+    const uid = String(d.uid || snap.id);
+    const candidate: GlobalLeaderboardEntry = {
       id: snap.id,
-      uid: String(d.uid || snap.id),
+      uid,
       name: String(d.name || 'Typist'),
       level: Math.max(1, Number(d.level) || 1),
       avatarColor: String(d.avatarColor || 'cyan'),
@@ -286,8 +403,65 @@ export async function fetchGlobalLeaderboardByDifficulty(
       cpm: Number(d.cpm) || 0,
       durationSec: Number(d.durationSec) || 60,
       completedAt: String(d.completedAt || new Date().toISOString()),
-      isCurrentUser: Boolean(currentUid && d.uid === currentUid),
+      isCurrentUser: Boolean(currentUid && uid === currentUid),
       source: 'cloud'
     };
-  });
+
+    const existing = byUid.get(uid);
+    if (
+      !existing ||
+      candidate.wpm > existing.wpm ||
+      (candidate.wpm === existing.wpm && candidate.accuracy > existing.accuracy)
+    ) {
+      byUid.set(uid, candidate);
+    }
+  }
+  return sortLeaderboardEntries(Array.from(byUid.values())).slice(0, 50);
+}
+
+function buildLeaderboardQuery(db: Firestore, difficulty: CompetitiveDifficulty) {
+  if (difficulty === 'extreme') {
+    return query(
+      collection(db, 'leaderboard'),
+      where('difficulty', 'in', ['extreme', 'symbols', 'numbers'])
+    );
+  }
+  return query(collection(db, 'leaderboard'), where('difficulty', '==', difficulty));
+}
+
+/**
+ * Queries the Global Leaderboard using a single-field filter and sorts client-side,
+ * so it NEVER fails with a missing Firestore composite index error and displays all published users.
+ */
+export async function fetchGlobalLeaderboardByDifficulty(
+  difficulty: CompetitiveDifficulty,
+  currentUid?: string
+): Promise<GlobalLeaderboardEntry[]> {
+  const fb = ensureFirebase();
+  if (!fb) return [];
+
+  const q = buildLeaderboardQuery(fb.db, difficulty);
+  const snapshot = await getDocs(q);
+  return mapLeaderboardSnapshotDocs(snapshot.docs, difficulty, currentUid);
+}
+
+export function subscribeGlobalLeaderboardByDifficulty(
+  difficulty: CompetitiveDifficulty,
+  currentUid: string | undefined,
+  onEntries: (entries: GlobalLeaderboardEntry[]) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const fb = ensureFirebase();
+  if (!fb) return () => {};
+
+  const q = buildLeaderboardQuery(fb.db, difficulty);
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onEntries(mapLeaderboardSnapshotDocs(snapshot.docs, difficulty, currentUid));
+    },
+    (error) => {
+      onError?.(error);
+    }
+  );
 }

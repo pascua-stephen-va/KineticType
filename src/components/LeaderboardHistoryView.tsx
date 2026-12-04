@@ -2,7 +2,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   fetchGlobalLeaderboardByDifficulty,
-  isFirebaseConfigured
+  isFirebaseConfigured,
+  subscribeGlobalLeaderboardByDifficulty
 } from '../services/firebase';
 import {
   CompetitiveDifficulty,
@@ -22,10 +23,11 @@ import {
 } from '../utils/history';
 import {
   buildLocalLeaderboardForDifficulty,
-  COMPETITIVE_DIFFICULTIES
+  COMPETITIVE_DIFFICULTIES,
+  mergeLeaderboardEntries
 } from '../utils/leaderboard';
 import { EASE_SMOOTH, SPRING_PILL } from '../utils/motion';
-import { AVATAR_COLOR_OPTIONS, getInitials } from '../utils/profile';
+import { AVATAR_COLOR_OPTIONS, getInitials, isCompeteEnabled } from '../utils/profile';
 
 type LeaderboardSectionTab = 'global' | 'history';
 
@@ -95,15 +97,32 @@ export const LeaderboardHistoryView: React.FC<LeaderboardHistoryViewProps> = ({
   };
 
   useEffect(() => {
-    if (section === 'global' && isFirebaseConfigured) {
-      void loadCloudLeaderboard(globalDiff);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (section !== 'global' || !isFirebaseConfigured) return;
+
+    setLoadingCloud(true);
+    setCloudError(null);
+
+    const unsubscribe = subscribeGlobalLeaderboardByDifficulty(
+      globalDiff,
+      profile.uid,
+      (rows) => {
+        setCloudEntries(rows);
+        setLoadingCloud(false);
+        setCloudError(null);
+      },
+      () => {
+        setCloudError('Could not load live cloud rankings. Showing local standings instead.');
+        setCloudEntries(null);
+        setLoadingCloud(false);
+      }
+    );
+
+    return () => unsubscribe();
   }, [section, globalDiff, profile.uid, profile.competeOnLeaderboard]);
 
   const displayedGlobalEntries = useMemo(() => {
     if (isFirebaseConfigured && cloudEntries !== null) {
-      return cloudEntries;
+      return mergeLeaderboardEntries(cloudEntries, globalDiff, profile, records);
     }
     return buildLocalLeaderboardForDifficulty(globalDiff, profile, records);
   }, [cloudEntries, globalDiff, profile, records]);
@@ -222,7 +241,7 @@ export const LeaderboardHistoryView: React.FC<LeaderboardHistoryViewProps> = ({
           <label className="flex items-center gap-2 text-xs font-mono text-on-surface-variant cursor-pointer select-none">
             <input
               type="checkbox"
-              checked={Boolean(profile.competeOnLeaderboard)}
+              checked={isCompeteEnabled(profile)}
               onChange={(e) => onToggleCompete(e.target.checked)}
               className="rounded border-outline-variant/50 bg-surface-container text-primary focus:ring-primary"
             />
@@ -267,8 +286,10 @@ export const LeaderboardHistoryView: React.FC<LeaderboardHistoryViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2 text-[11px] font-mono text-on-surface-variant">
-              <span>
-                {isFirebaseConfigured ? 'Firestore Live Rankings' : 'Local Preview Rankings'}
+              <span className="tabular-nums">
+                {displayedGlobalEntries.length}{' '}
+                {displayedGlobalEntries.length === 1 ? 'Competitor' : 'Competitors'} ·{' '}
+                {isFirebaseConfigured ? 'Live Cloud Standings' : 'Published Standings'}
               </span>
               {isFirebaseConfigured && (
                 <button
@@ -378,8 +399,8 @@ export const LeaderboardHistoryView: React.FC<LeaderboardHistoryViewProps> = ({
 
           <p className="text-[11px] font-mono text-on-surface-variant">
             {isFirebaseConfigured
-              ? 'Registered users who opt in automatically post their personal best per difficulty (Easy, Medium, Hard, Extreme, Code Mode).'
-              : 'Showing local rankings. Connect your Firebase project via VITE_FIREBASE_* env vars to enable live cross-user cloud standings.'}
+              ? 'Logged-in users compete by default and automatically publish their personal best per difficulty (Easy, Medium, Hard, Extreme, Code Mode) to the live Global Leaderboard.'
+              : 'Showing published local standings. Connect your Firebase project via VITE_FIREBASE_* env vars to enable live cross-user cloud standings.'}
           </p>
         </div>
       ) : (

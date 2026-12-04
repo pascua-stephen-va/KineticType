@@ -18,8 +18,17 @@ export const DEFAULT_GUEST_PROFILE: UserProfile = {
   xp: 0,
   avatarColor: 'cyan',
   useDefaultPhoto: false,
+  competeOnLeaderboard: true,
   createdAt: '2026-11-01T00:00:00.000Z'
 };
+
+export function isCompeteEnabled(profile: Pick<UserProfile, 'competeOnLeaderboard'>): boolean {
+  return profile.competeOnLeaderboard !== false;
+}
+
+export function needsFirstTimeProfileSetup(profile: UserProfile): boolean {
+  return Boolean((profile.isLoggedIn || profile.uid) && profile.profileCompleted === false);
+}
 
 export function getRankTitleForLevel(level: number): string {
   if (level <= 1) return 'Rookie';
@@ -72,6 +81,7 @@ export function createFreshLevelOneProfile(
     xp: 0,
     avatarColor,
     useDefaultPhoto: false,
+    competeOnLeaderboard: true,
     createdAt: new Date().toISOString()
   };
 }
@@ -122,6 +132,8 @@ export function applyAuthenticatedUserToProfile(
     email: authUser.email || currentProfile.email || '',
     photoURL: authUser.photoURL || currentProfile.photoURL,
     useDefaultPhoto: false,
+    competeOnLeaderboard: isCompeteEnabled(currentProfile),
+    profileCompleted: isSameCloudUser ? currentProfile.profileCompleted : undefined,
     level: Math.max(1, currentProfile.level || 1),
     xp: Math.max(0, currentProfile.xp || 0)
   };
@@ -147,6 +159,7 @@ export function loadStoredProfile(): UserProfile {
           ...parsed,
           isLoggedIn: normalizedLoggedIn,
           useDefaultPhoto: false,
+          competeOnLeaderboard: parsed.competeOnLeaderboard !== false,
           level: Math.max(1, Number(parsed.level) || 1),
           xp: Math.max(0, Number(parsed.xp) || 0)
         };

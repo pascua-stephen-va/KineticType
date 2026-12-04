@@ -12,11 +12,12 @@ service cloud.firestore {
 
     // Private per-user profile, XP, typing history, and per-key heatmap stats
     match /users/{uid} {
-      allow read, write: if isOwner(uid)
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
         && request.resource.data.uid == uid
         && request.resource.data.profile is map
         && request.resource.data.profile.name is string
-        && request.resource.data.profile.name.size() >= 2
+        && request.resource.data.profile.name.size() >= 1
         && request.resource.data.profile.name.size() <= 60;
       allow delete: if isOwner(uid);
     }
