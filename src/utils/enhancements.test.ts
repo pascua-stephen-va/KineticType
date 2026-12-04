@@ -22,6 +22,7 @@ import {
   isCompeteEnabled,
   needsFirstTimeProfileSetup
 } from './profile';
+import { formatResultCardFilename } from './resultCard';
 import {
   DEFAULT_DAILY_STREAK,
   getActiveDailyStreakCount,
@@ -279,4 +280,16 @@ test('selectBestRunsByDifficulty and mergeLeaderboardEntries publish all other u
   assert.equal(merged[2].name, 'Marco Silva');
   assert.equal(merged[2].isCurrentUser, false);
 });
+
+test('formatResultCardFilename generates clean lowercase PNG filenames', () => {
+  assert.equal(
+    formatResultCardFilename({ wpm: 94, id: 'KT-8421' }),
+    'kinetictype-94wpm-kt-8421.png'
+  );
+  assert.equal(
+    formatResultCardFilename({ wpm: 112, id: 'RUN 01/ABC' }),
+    'kinetictype-112wpm-run-01-abc.png'
+  );
+});
+
 

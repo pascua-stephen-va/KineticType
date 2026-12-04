@@ -13,7 +13,7 @@ import {
   SPRING_PILL,
   tabPanelVariants
 } from '../utils/motion';
-import { copyOrDownloadResultCard } from '../utils/resultCard';
+import { downloadResultCard } from '../utils/resultCard';
 import { LeaderboardHistoryView } from './LeaderboardHistoryView';
 
 type ResultsTab = 'diagnostics' | 'history';
@@ -70,7 +70,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   onRestart
 }) => {
   const [activeTab, setActiveTab] = useState<ResultsTab>(initialTab);
-  const [cardStatus, setCardStatus] = useState<'idle' | 'copied' | 'downloaded'>('idle');
+  const [cardStatus, setCardStatus] = useState<'idle' | 'downloaded'>('idle');
 
   useEffect(() => {
     if (isOpen) {
@@ -108,10 +108,10 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
     const linePath = coords.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x},${pt.y}`).join(' ');
     const fillPoints = `${coords.map((pt) => `${pt.x},${pt.y}`).join(' ')} 400,100 0,100`;
 
-    const handleCopyResultCard = async () => {
-      const outcome = await copyOrDownloadResultCard(activeResult, userName);
-      if (outcome === 'copied' || outcome === 'downloaded') {
-        setCardStatus(outcome);
+    const handleDownloadResultCard = async () => {
+      const outcome = await downloadResultCard(activeResult, userName);
+      if (outcome === 'downloaded') {
+        setCardStatus('downloaded');
         setTimeout(() => setCardStatus('idle'), 2600);
       }
     };
@@ -533,31 +533,27 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.96 }}
                 onClick={onPrintCertificate}
+                title="Print certificate or choose Save as PDF in the print dialog"
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-lg hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
               >
                 <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                   workspace_premium
                 </span>
-                <span>Print Certificate</span>
+                <span>Print / Save Certificate</span>
               </motion.button>
 
               <motion.button
                 type="button"
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.96 }}
-                onClick={() => void handleCopyResultCard()}
+                onClick={() => void handleDownloadResultCard()}
+                title="Download shareable PNG result card"
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                  {cardStatus === 'idle' ? 'image' : 'check'}
+                  {cardStatus === 'idle' ? 'download' : 'check'}
                 </span>
-                <span>
-                  {cardStatus === 'copied'
-                    ? 'Copied PNG Card!'
-                    : cardStatus === 'downloaded'
-                      ? 'Saved PNG Card!'
-                      : 'Copy Result Card'}
-                </span>
+                <span>{cardStatus === 'downloaded' ? 'Saved PNG Card!' : 'Save Result Card'}</span>
               </motion.button>
 
               <motion.button

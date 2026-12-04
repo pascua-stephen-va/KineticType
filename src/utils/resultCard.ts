@@ -139,33 +139,25 @@ export async function renderResultCardPngBlob(
   });
 }
 
-export async function copyOrDownloadResultCard(
+export function formatResultCardFilename(
+  result: Pick<TestSessionResult, 'wpm' | 'id'>
+): string {
+  const safeId = result.id.toLowerCase().replace(/[^a-z0-9-_]+/g, '-');
+  return `kinetictype-${result.wpm}wpm-${safeId}.png`;
+}
+
+export async function downloadResultCard(
   result: TestSessionResult,
   userName: string
-): Promise<'copied' | 'downloaded' | 'failed'> {
+): Promise<'downloaded' | 'failed'> {
   const blob = await renderResultCardPngBlob(result, userName);
   if (!blob) return 'failed';
-
-  // Prefer clipboard PNG copy when browser permits it
-  try {
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.clipboard &&
-      'write' in navigator.clipboard &&
-      typeof ClipboardItem !== 'undefined'
-    ) {
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      return 'copied';
-    }
-  } catch {
-    // Fallback cleanly to PNG download
-  }
 
   try {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `kinetictype-${result.wpm}wpm-${result.id.toLowerCase()}.png`;
+    link.download = formatResultCardFilename(result);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
