@@ -1054,39 +1054,6 @@ export default function App() {
     );
   };
 
-  const handleVirtualKeyClick = (code: string, label: string) => {
-    const nowPerf = performance.now();
-    const { nextState } = recordHardwareKeyDown(
-      hardwareTrackerRef.current,
-      code,
-      label,
-      nowPerf,
-      false
-    );
-    hardwareTrackerRef.current = nextState;
-    setPollingDiagnostics(getPollingDiagnosticsSnapshot(nextState));
-
-    soundEngine.playSwitch(switchProfile, 'down');
-    setLastPressedKey(label);
-    setLastPressedCode(code);
-    setPressedCodes((prev) => new Set(prev).add(code));
-    setTimeout(() => {
-      soundEngine.playSwitch(switchProfile, 'up');
-      hardwareTrackerRef.current = recordHardwareKeyUp(
-        hardwareTrackerRef.current,
-        code,
-        performance.now()
-      );
-      setPollingDiagnostics(getPollingDiagnosticsSnapshot(hardwareTrackerRef.current));
-      setPressedCodes((prev) => {
-        const next = new Set(prev);
-        next.delete(code);
-        return next;
-      });
-      setTestedCodes((prev) => new Set(prev).add(code));
-    }, 110);
-  };
-
   // Global Physical Keyboard Handler
   useEffect(() => {
     const isForeignFormControl = (target: EventTarget | null): boolean => {
@@ -1154,6 +1121,33 @@ export default function App() {
         setLastEventLatencyMs(Math.max(1, Math.min(18, Math.round(delta % 4) + 1)));
       }
 
+      // Pure Hardware Tester Mode — physical keyboard only (prevent browser/button side-effects)
+      if (mode === 'tester') {
+        if (
+          [
+            'Tab',
+            'Enter',
+            'Backspace',
+            'Alt',
+            'Space',
+            ' ',
+            'ArrowUp',
+            'ArrowDown',
+            'ArrowLeft',
+            'ArrowRight',
+            'F1',
+            'F3',
+            'F5',
+            'F6',
+            'F7'
+          ].includes(key)
+        ) {
+          e.preventDefault();
+        }
+        soundEngine.playSwitch(switchProfile, 'down');
+        return;
+      }
+
       // Quick Restart Shortcuts: Shift + Enter OR Tab followed by Enter
       if (key === 'Tab') {
         tabPressedAtRef.current = nowPerf;
@@ -1167,19 +1161,6 @@ export default function App() {
         tabPressedAtRef.current = 0;
         soundEngine.playSwitch(switchProfile, 'down');
         resetTest();
-        return;
-      }
-
-      // Pure Hardware Tester Mode
-      if (mode === 'tester') {
-        if (
-          ['Backspace', 'Alt', 'Space', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F1', 'F3', 'F5', 'F6', 'F7'].includes(
-            key
-          )
-        ) {
-          e.preventDefault();
-        }
-        soundEngine.playSwitch(switchProfile, 'down');
         return;
       }
 
@@ -1633,47 +1614,51 @@ export default function App() {
           />
 
           <div className="max-w-[1240px] w-full mx-auto px-4 sm:px-8 flex flex-col gap-5 relative z-10">
-            <TelemetryHud
-              testFormat={testFormat}
-              timeRemaining={timeRemaining}
-              elapsedSec={isTestActive || isTestComplete ? elapsedSeconds : 0}
-              durationSec={durationSec}
-              wordsCompleted={isTestComplete ? words.length : wordIndex}
-              totalWords={words.length}
-              netWpm={liveWpm}
-              accuracy={liveAccuracy}
-              cpm={liveCpm}
-              correctChars={correctChars}
-              errorChars={errorChars}
-            />
+            {mode !== 'tester' && (
+              <>
+                <TelemetryHud
+                  testFormat={testFormat}
+                  timeRemaining={timeRemaining}
+                  elapsedSec={isTestActive || isTestComplete ? elapsedSeconds : 0}
+                  durationSec={durationSec}
+                  wordsCompleted={isTestComplete ? words.length : wordIndex}
+                  totalWords={words.length}
+                  netWpm={liveWpm}
+                  accuracy={liveAccuracy}
+                  cpm={liveCpm}
+                  correctChars={correctChars}
+                  errorChars={errorChars}
+                />
 
-            <TypingArena
-              words={words}
-              charStates={charStates}
-              wordIndex={wordIndex}
-              charIndex={charIndex}
-              mode={mode}
-              difficulty={difficulty}
-              codeLanguage={codeLanguage}
-              onCodeLanguageChange={handleCodeLanguageChange}
-              onOpenCustomPassage={() => setIsCustomPassageOpen(true)}
-              arenaPrefs={arenaPrefs}
-              onArenaPrefsChange={handleArenaPrefsChange}
-              isCapsLockOn={isCapsLockOn}
-              pacerSettings={pacerSettings}
-              activePacerWpm={activePacerWpm}
-              personalBestWpm={personalBestWpm}
-              onPacerSettingsChange={handlePacerSettingsChange}
-              testStartPerfMs={testStartPerfMs}
-              statusMessage={statusMessage}
-              isTestActive={isTestActive}
-              isFocused={isArenaFocused}
-              onFocusChange={setIsArenaFocused}
-              onNewPrompt={handleNewPrompt}
-              onRestart={() => resetTest()}
-              onFinishRun={completeTest}
-              inputRef={inputRef}
-            />
+                <TypingArena
+                  words={words}
+                  charStates={charStates}
+                  wordIndex={wordIndex}
+                  charIndex={charIndex}
+                  mode={mode}
+                  difficulty={difficulty}
+                  codeLanguage={codeLanguage}
+                  onCodeLanguageChange={handleCodeLanguageChange}
+                  onOpenCustomPassage={() => setIsCustomPassageOpen(true)}
+                  arenaPrefs={arenaPrefs}
+                  onArenaPrefsChange={handleArenaPrefsChange}
+                  isCapsLockOn={isCapsLockOn}
+                  pacerSettings={pacerSettings}
+                  activePacerWpm={activePacerWpm}
+                  personalBestWpm={personalBestWpm}
+                  onPacerSettingsChange={handlePacerSettingsChange}
+                  testStartPerfMs={testStartPerfMs}
+                  statusMessage={statusMessage}
+                  isTestActive={isTestActive}
+                  isFocused={isArenaFocused}
+                  onFocusChange={setIsArenaFocused}
+                  onNewPrompt={handleNewPrompt}
+                  onRestart={() => resetTest()}
+                  onFinishRun={completeTest}
+                  inputRef={inputRef}
+                />
+              </>
+            )}
 
             <KeyboardTester
               osLayout={osLayout}
@@ -1703,7 +1688,6 @@ export default function App() {
               onClearMatrix={handleClearMatrix}
               onClearHeatmap={handleClearHeatmap}
               onPracticeWeakKeys={handlePracticeWeakKeys}
-              onVirtualKeyClick={handleVirtualKeyClick}
             />
 
             <SnapshotCards

@@ -55,7 +55,7 @@ test('keyboard layout presets accurately filter clusters and compute tested key 
   assert.equal(KEYBOARD_PRESETS['60'].keyCount, 61);
   assert.equal(KEYBOARD_PRESETS['75'].keyCount, 74);
   assert.equal(KEYBOARD_PRESETS.tkl.keyCount, 87);
-  assert.equal(KEYBOARD_PRESETS.full.keyCount, 109);
+  assert.equal(KEYBOARD_PRESETS.full.keyCount, 108);
 
   assert.equal(isCodeInLayoutPreset('Numpad1', '60'), false);
   assert.equal(isCodeInLayoutPreset('F1', '60'), false);

@@ -41,9 +41,9 @@ export const KEYBOARD_PRESETS: Record<KeyboardLayoutPreset, KeyboardPresetMeta> 
   },
   full: {
     id: 'full',
-    label: 'Full 109-Key Deck',
-    shortLabel: '109',
-    keyCount: 109,
+    label: 'Full 108-Key Deck',
+    shortLabel: '108',
+    keyCount: 108,
     showFunctionRow: true,
     showNavCluster: true,
     showNumpad: true
@@ -105,8 +105,7 @@ const NUMPAD_CODES = new Set([
   'Numpad3',
   'NumpadEnter',
   'Numpad0',
-  'NumpadDecimal',
-  'NumpadEqual'
+  'NumpadDecimal'
 ]);
 
 export function isCodeInLayoutPreset(code: string, preset: KeyboardLayoutPreset): boolean {

@@ -17,7 +17,7 @@ import {
 import { KEYBOARD_PRESET_ORDER, KEYBOARD_PRESETS } from '../utils/keyboardLayout';
 import { EASE_SMOOTH, SPRING_KEYCAP, SPRING_PILL } from '../utils/motion';
 
-export const TOTAL_KEYS_COUNT = 109;
+export const TOTAL_KEYS_COUNT = 108;
 
 interface KeyboardTesterProps {
   osLayout: OSLayout;
@@ -40,7 +40,6 @@ interface KeyboardTesterProps {
   onClearMatrix: () => void;
   onClearHeatmap: () => void;
   onPracticeWeakKeys?: () => void;
-  onVirtualKeyClick: (code: string, label: string) => void;
 }
 
 const WinLogoIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
@@ -72,11 +71,9 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
   pollingDiagnostics,
   onClearMatrix,
   onClearHeatmap,
-  onPracticeWeakKeys,
-  onVirtualKeyClick
+  onPracticeWeakKeys
 }) => {
   const [overlayMode, setOverlayMode] = useState<KeyboardOverlayMode>('hardware');
-  const [inspectedCode, setInspectedCode] = useState<string | null>(null);
 
   const presetMeta = KEYBOARD_PRESETS[layoutPreset];
   const nextGuideSet = useMemo(
@@ -85,7 +82,7 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
   );
 
   const heatmapSummary = useMemo(() => summarizeHeatmapHotspots(keyStats), [keyStats]);
-  const inspectedStat = inspectedCode ? keyStats[inspectedCode] : undefined;
+  const inspectedStat = lastPressedCode !== '---' ? keyStats[lastPressedCode] : undefined;
 
   const getKeyClass = (code: string, baseClass: string) => {
     const isPressed = pressedCodes.has(code);
@@ -154,7 +151,7 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
 
   const renderMotionKey = (
     code: string,
-    label: string,
+    _label: string,
     className: string,
     children: React.ReactNode,
     opts?: { title?: string; ariaLabel?: string }
@@ -163,29 +160,21 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
     const isError = errorFlashCode === code;
 
     return (
-      <motion.button
+      <motion.div
         key={code}
-        type="button"
+        role="presentation"
+        aria-hidden="true"
         data-code={code}
         title={getKeyTooltip(code, opts?.title)}
-        aria-label={opts?.ariaLabel}
         animate={{
           y: isPressed ? 2 : 0,
           scale: isPressed ? 0.95 : isError ? 1.04 : 1
         }}
-        whileHover={{ y: -1 }}
-        whileTap={{ y: 2, scale: 0.94 }}
         transition={SPRING_KEYCAP}
-        onMouseEnter={() => setInspectedCode(code)}
-        onFocus={() => setInspectedCode(code)}
-        onClick={() => {
-          setInspectedCode(code);
-          onVirtualKeyClick(code, label);
-        }}
         className={getKeyClass(code, className)}
       >
         {children}
-      </motion.button>
+      </motion.div>
     );
   };
 
@@ -231,7 +220,6 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
       </>
     );
 
-  const allKeysVerified = testedCodes.size >= presetMeta.keyCount;
   const totalChatterEvents = pollingDiagnostics.chatterEvents.length;
 
   if (isCollapsed && canCollapse) {
@@ -679,12 +667,12 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
         )}
       </div>
 
-      {/* Dynamic Preset Chassis Layout (60% / 75% / TKL / Full 109) */}
+      {/* Dynamic Preset Chassis Layout (60% / 75% / TKL / Full 108 — Physical Keyboard Only) */}
       <div className="w-full overflow-x-auto pb-1 pt-1">
         <div
           data-testid="keyboard-chassis"
           data-layout-preset={layoutPreset}
-          className={`flex gap-2.5 font-mono text-[10px] sm:text-[11px] font-semibold text-on-surface-variant mx-auto ${
+          className={`flex gap-2.5 font-mono text-[10px] sm:text-[11px] font-semibold text-on-surface-variant mx-auto pointer-events-none select-none touch-none ${
             presetMeta.showNumpad
               ? 'min-w-[940px]'
               : presetMeta.showNavCluster
@@ -1023,150 +1011,152 @@ export const KeyboardTester: React.FC<KeyboardTesterProps> = ({
             </div>
           )}
 
-          {/* SECTION 3: FULL NUMERIC KEYPAD & MULTIMEDIA MACROS (22 Keys — Full 109 only) */}
+          {/* SECTION 3: FULL NUMERIC KEYPAD & MULTIMEDIA MACROS (21 Keys — Full 108 only) */}
           {presetMeta.showNumpad && (
             <div className="flex flex-col gap-1.5 w-[156px] shrink-0 pl-2 border-l border-outline-variant/25">
-            <div className="flex items-center gap-1 w-full">
-              {renderMotionKey(
-                'AudioVolumeMute',
-                'Mute',
-                'flex-1 h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-primary',
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  volume_off
-                </span>,
-                { title: 'Mute Audio', ariaLabel: 'Mute Audio' }
-              )}
-              {renderMotionKey(
-                'AudioVolumeDown',
-                'Vol-',
-                'flex-1 h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-primary',
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  volume_down
-                </span>,
-                { title: 'Volume Down', ariaLabel: 'Volume Down' }
-              )}
-              {renderMotionKey(
-                'AudioVolumeUp',
-                'Vol+',
-                'flex-1 h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-primary',
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  volume_up
-                </span>,
-                { title: 'Volume Up', ariaLabel: 'Volume Up' }
-              )}
-              {renderMotionKey(
-                'LaunchCalculator',
-                'Calc',
-                'flex-1 h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-secondary',
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  calculate
-                </span>,
-                { title: 'Calculator', ariaLabel: 'Calculator' }
-              )}
-            </div>
-
-            <div className="flex items-center gap-1 w-full">
-              {[
-                { code: 'NumLock', label: 'NUM', extra: 'text-[8px] font-bold' },
-                { code: 'NumpadDivide', label: '/', extra: 'text-[10px]' },
-                { code: 'NumpadMultiply', label: '*', extra: 'text-[10px]' },
-                { code: 'NumpadSubtract', label: '-', extra: 'text-[10px]' }
-              ].map((k) =>
-                renderMotionKey(
-                  k.code,
-                  k.label,
-                  `flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center ${k.extra}`,
-                  k.label
-                )
-              )}
-            </div>
-
-            <div className="flex items-center gap-1 w-full">
-              {['7', '8', '9'].map((n) =>
-                renderMotionKey(
-                  `Numpad${n}`,
-                  n,
-                  'flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
-                  n
-                )
-              )}
-              {renderMotionKey(
-                'NumpadAdd',
-                '+',
-                'flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-[10px]',
-                '+'
-              )}
-            </div>
-
-            <div className="flex items-center gap-1 w-full">
-              {renderMotionKey(
-                'Numpad4',
-                '4',
-                'flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
-                '4'
-              )}
-              {renderMotionKey(
-                'Numpad5',
-                '5',
-                'flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex flex-col items-center justify-center font-bold text-on-surface',
-                <>
-                  <span>5</span>
-                  <span className="w-1.5 h-0.5 bg-primary rounded-full mt-0.5" />
-                </>
-              )}
-              {renderMotionKey(
-                'Numpad6',
-                '6',
-                'flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
-                '6'
-              )}
-              <div
-                aria-hidden="true"
-                className="flex-1 h-9 rounded bg-surface-container border border-outline-variant/20 flex items-center justify-center text-[8px] text-on-surface-variant font-mono tabular-nums"
-              >
-                109
+              <div className="flex items-center gap-1 w-full">
+                {renderMotionKey(
+                  'AudioVolumeMute',
+                  'Mute',
+                  'flex-1 h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-primary',
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    volume_off
+                  </span>,
+                  { title: 'Mute Audio', ariaLabel: 'Mute Audio' }
+                )}
+                {renderMotionKey(
+                  'AudioVolumeDown',
+                  'Vol-',
+                  'flex-1 h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-primary',
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    volume_down
+                  </span>,
+                  { title: 'Volume Down', ariaLabel: 'Volume Down' }
+                )}
+                {renderMotionKey(
+                  'AudioVolumeUp',
+                  'Vol+',
+                  'flex-1 h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-primary',
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    volume_up
+                  </span>,
+                  { title: 'Volume Up', ariaLabel: 'Volume Up' }
+                )}
+                {renderMotionKey(
+                  'LaunchCalculator',
+                  'Calc',
+                  'flex-1 h-7 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-secondary',
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    calculate
+                  </span>,
+                  { title: 'Calculator', ariaLabel: 'Calculator' }
+                )}
               </div>
-            </div>
 
-            <div className="flex items-center gap-1 w-full">
-              {['1', '2', '3'].map((n) =>
-                renderMotionKey(
-                  `Numpad${n}`,
-                  n,
-                  'flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
-                  n
-                )
-              )}
-              {renderMotionKey(
-                'NumpadEnter',
-                'Enter',
-                'flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-[9px] font-bold text-secondary',
-                'ENT'
-              )}
-            </div>
+              <div className="flex items-center gap-1 w-full">
+                {[
+                  { code: 'NumLock', label: 'NUM', extra: 'text-[8px] font-bold' },
+                  { code: 'NumpadDivide', label: '/', extra: 'text-[10px]' },
+                  { code: 'NumpadMultiply', label: '*', extra: 'text-[10px]' },
+                  { code: 'NumpadSubtract', label: '-', extra: 'text-[10px]' }
+                ].map((k) =>
+                  renderMotionKey(
+                    k.code,
+                    k.label,
+                    `flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center ${k.extra}`,
+                    k.label
+                  )
+                )}
+              </div>
 
-            <div className="flex items-center gap-1 w-full">
-              {renderMotionKey(
-                'Numpad0',
-                '0',
-                'flex-[2] h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
-                '0'
-              )}
-              {renderMotionKey(
-                'NumpadDecimal',
-                '.',
-                'flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-[10px]',
-                '.'
-              )}
-              {renderMotionKey(
-                'NumpadEqual',
-                '=',
-                `flex-1 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-[8px] font-mono ${
-                  allKeysVerified ? 'text-secondary font-bold' : 'text-on-surface-variant'
-                }`,
-                allKeysVerified ? 'ALL' : 'OK',
-                { title: 'Numpad Equals / Matrix OK' }
-              )}
+              {/* Lower 4 Numpad Rows: 2-row tall + (NumpadAdd) & 2-row tall ENT (NumpadEnter) */}
+              <div className="grid grid-cols-4 grid-rows-4 gap-x-1 gap-y-1.5 w-full">
+                {renderMotionKey(
+                  'Numpad7',
+                  '7',
+                  'h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
+                  '7'
+                )}
+                {renderMotionKey(
+                  'Numpad8',
+                  '8',
+                  'h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
+                  '8'
+                )}
+                {renderMotionKey(
+                  'Numpad9',
+                  '9',
+                  'h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
+                  '9'
+                )}
+                {renderMotionKey(
+                  'NumpadAdd',
+                  '+',
+                  'row-span-2 h-full text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-sm font-bold text-on-surface-variant',
+                  '+',
+                  { title: 'Numpad Plus' }
+                )}
+
+                {renderMotionKey(
+                  'Numpad4',
+                  '4',
+                  'h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
+                  '4'
+                )}
+                {renderMotionKey(
+                  'Numpad5',
+                  '5',
+                  'h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex flex-col items-center justify-center font-bold text-on-surface',
+                  <>
+                    <span>5</span>
+                    <span className="w-1.5 h-0.5 bg-primary rounded-full mt-0.5" />
+                  </>
+                )}
+                {renderMotionKey(
+                  'Numpad6',
+                  '6',
+                  'h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
+                  '6'
+                )}
+
+                {renderMotionKey(
+                  'Numpad1',
+                  '1',
+                  'h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
+                  '1'
+                )}
+                {renderMotionKey(
+                  'Numpad2',
+                  '2',
+                  'h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
+                  '2'
+                )}
+                {renderMotionKey(
+                  'Numpad3',
+                  '3',
+                  'h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
+                  '3'
+                )}
+                {renderMotionKey(
+                  'NumpadEnter',
+                  'Enter',
+                  'row-span-2 h-full text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-[10px] font-bold text-secondary',
+                  'ENT',
+                  { title: 'Numpad Enter' }
+                )}
+
+                {renderMotionKey(
+                  'Numpad0',
+                  '0',
+                  'col-span-2 h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center font-bold text-on-surface',
+                  '0'
+                )}
+                {renderMotionKey(
+                  'NumpadDecimal',
+                  '.',
+                  'h-9 text-center rounded bg-surface-container-high border border-outline-variant/35 flex items-center justify-center text-[10px]',
+                  '.'
+                )}
               </div>
             </div>
           )}
